@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
+import { unlockDefaultDm } from './verification-helpers.mjs'
 
 const output = new URL('../verification/phase3/', import.meta.url)
 await mkdir(output, { recursive: true })
@@ -65,12 +66,13 @@ try {
   }))
   await page.unroute(fixtureUrl)
   await page.goto(origin)
+  await unlockDefaultDm(page)
   await heading('Rowan').waitFor()
   await expect(page.getByRole('status', { name: 'Current HP' })).toHaveText('9')
   await button('DM-Only Notes').click()
   await expect(page.getByRole('textbox', { name: 'Private notes', exact: true })).toHaveValue('Keep the lighthouse secret.')
 
-  await button('Campaign Notebook').click()
+  await button('DM Campaign Notebook').click()
   await button('New campaign').click()
   await field('Name', dialog).fill('Ash Coast')
   await button('Save', dialog).click()
@@ -219,7 +221,7 @@ try {
   await field('Left panel view').selectOption('loot')
   await field('Right panel view').selectOption('notebook')
   await heading('Loot Tables').waitFor()
-  await heading('Campaign Notebook', right).waitFor()
+  await heading('DM Campaign Notebook', right).waitFor()
   await expect(right.locator('.markdown')).toContainText('Loot — Harbor Cache (d6 rolled 2): Candle')
   await top()
   await screenshot('05-split-loot-notebook')
@@ -235,7 +237,7 @@ try {
 
   await button('JSON Manager').click()
   const backup = await download()
-  expect(backup.data).toMatchObject({ customMonsters: [{ name: 'Harbor Wisp' }], encounters: [{ round: 3 }], campaigns: [{ name: 'Ash Coast' }] })
+  expect(backup.data).toMatchObject({ customMonsters: [{ name: 'Harbor Wisp' }], encounters: [{ round: 3 }], dmCampaignNotes: [{ name: 'Ash Coast' }] })
   expect(backup.data).toMatchObject({ characters: [{ dmNotes: { text: 'Keep the lighthouse secret.' } }], shops: [{ name: 'Dockside Goods' }], customItems: [{ name: 'Sea Glass' }] })
   console.log('PASS: upgraded a Phase 2 database while preserving the character, DM notes, shop, and untagged custom item.')
   expect(backup.data.lootTables).toContainEqual(loot.data.table)
@@ -246,6 +248,7 @@ try {
   await page.evaluate(() => navigator.serviceWorker.ready)
   await context.setOffline(true)
   await page.reload()
+  await unlockDefaultDm(page)
   await button('Combat Tracker').click()
   await heading('Round 3').waitFor()
   expect(errors).toEqual([])

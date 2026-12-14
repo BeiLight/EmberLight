@@ -1,5 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
+import { unlockDefaultDm } from './verification-helpers.mjs'
 
 const output = new URL('../verification/phase2/', import.meta.url)
 await mkdir(output, { recursive: true })
@@ -65,6 +66,7 @@ try {
   }))
   await page.unroute(fixtureUrl)
   await page.goto(origin)
+  await unlockDefaultDm(page)
   await heading('Mara Flint').waitFor()
   await button('DM-Only Notes').click()
   await expect(field('Private notes')).toHaveValue('Original DM secret')
@@ -260,6 +262,7 @@ try {
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await context.setOffline(true)
   await page.reload()
+  await unlockDefaultDm(page)
   await heading('Mara Flint').waitFor()
   await button('Shops').click()
   await button('Ashen Anvil').click()

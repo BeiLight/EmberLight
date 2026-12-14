@@ -4,11 +4,12 @@ import type { Roll } from './dice'
 import type { CustomItem, CustomSpell } from './custom'
 import type { Merchant } from './shop'
 import type { Campaign } from './campaign'
-import type { CustomMonster, Encounter } from './combat'
+import type { CustomMonster, Encounter, EncounterPreset } from './combat'
 import { starterLootTables, type LootTable } from './loot'
-import type { Settings } from './role'
+import { defaultDmPin, defaultSettings, hashPin, type Role, type Settings } from './role'
 import { defaultSheet, type SheetDetails } from './sheet'
 import type { SrdOverride } from './srdOverrides'
+import type { CoinTransaction } from './coinLedger'
 
 export type PlayerData = {
   name: string
@@ -22,6 +23,7 @@ export type PlayerData = {
   deathSaves: { successes: number; failures: number }
   spellbook: string[]
   currency: Currency
+  coinLedger: CoinTransaction[]
   inventory: InventoryEntry[]
   equipped: { armor: string | null; shield: string | null }
   bio: string
@@ -43,7 +45,7 @@ export function newCharacter(name: string): Character {
       stats: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
       skills: {}, saves: {}, hp: { current: 10, max: 10, temp: 0 },
       deathSaves: { successes: 0, failures: 0 }, spellbook: [],
-      currency: { ...emptyCurrency }, inventory: [], equipped: { armor: null, shield: null }, bio: '', conditions: [], sheet: defaultSheet(),
+      currency: { ...emptyCurrency }, coinLedger: [], inventory: [], equipped: { armor: null, shield: null }, bio: '', conditions: [], sheet: defaultSheet(),
     },
     dmNotes: { text: '' },
   }
@@ -57,9 +59,11 @@ class LedgerDB extends Dexie {
   customSpells!: Table<CustomSpell, string>
   shops!: Table<Merchant, string>
   lootTables!: Table<LootTable, string>
-  campaigns!: Table<Campaign, string>
+  playerCampaignNotes!: Table<Campaign, string>
+  dmCampaignNotes!: Table<Campaign, string>
   customMonsters!: Table<CustomMonster, string>
   encounters!: Table<Encounter, 'active'>
+  encounterPresets!: Table<EncounterPreset, string>
   settings!: Table<Settings, 'local'>
   srdOverrides!: Table<SrdOverride, string>
 
@@ -77,10 +81,27 @@ class LedgerDB extends Dexie {
         playerData.sheet ??= defaultSheet(playerData.level)
       }),
     )
+    this.version(5).stores({ campaigns: null, playerCampaignNotes: 'id', dmCampaignNotes: 'id', encounterPresets: 'id' }).upgrade(async (transaction) => {
+      const campaigns = await transaction.table<Campaign>('campaigns').toArray()
+      await transaction.table<Campaign>('dmCampaignNotes').bulkAdd(campaigns)
+      await transaction.table<Character>('characters').toCollection().modify(({ playerData }) => { playerData.coinLedger ??= [] })
+      const table = transaction.table<Partial<Settings> & { startupRole?: Role }>('settings')
+      const legacy = await table.get('local')
+      const pinHash = legacy?.pinHash ?? await Dexie.waitFor(hashPin(defaultDmPin))
+      await table.put({ ...defaultSettings, defaultRole: legacy?.defaultRole ?? legacy?.startupRole ?? 'player', animationMs: legacy?.animationMs ?? 800, pinHash })
+    })
   }
 }
 
 export const db = new LedgerDB()
+
+export async function seedSettings() {
+  if (await db.settings.get('local')) return
+  const pinHash = await hashPin(defaultDmPin)
+  await db.transaction('rw', db.settings, async () => {
+    if (!(await db.settings.get('local'))) await db.settings.add({ ...defaultSettings, pinHash })
+  })
+}
 
 export async function seedStarterLoot() {
   await db.transaction('rw', db.lootTables, db.preferences, async () => {

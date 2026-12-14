@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
+import { unlockDefaultDm } from './verification-helpers.mjs'
 
 const output = new URL('../verification/', import.meta.url)
 await mkdir(output, { recursive: true })
@@ -18,6 +19,7 @@ try {
   const heading = (name) => page.getByRole('heading', { name, exact: true })
   const screenshot = (name) => page.screenshot({ path: new URL(`${name}.png`, output).pathname })
   await page.goto(origin)
+  await unlockDefaultDm(page)
   await heading('Character Sheet').waitFor()
   await screenshot('01-empty-character')
   await button('Create character').click()
@@ -103,6 +105,7 @@ try {
   expect(manifest.icons.map(({ sizes }) => sizes)).toEqual(['192x192', '512x512'])
   await context.setOffline(true)
   await page.reload()
+  await unlockDefaultDm(page)
   await heading('Rowan Vale').waitFor()
   await button('DM-Only Notes').click()
   await expect(page.getByLabel('Private notes')).toHaveValue('The patron is not who they claim to be.')

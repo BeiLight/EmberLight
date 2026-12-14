@@ -2,20 +2,11 @@ import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Archive, Download, FileJson, Upload } from 'lucide-react'
 import { equipment, spells } from '../srd'
 import { useLedger } from '../store'
-import { applyPacket, exportBackup, exportCharacter, exportLoot, exportShop, exportWorld, playerDiff, readPacket, type Packet, type PlayerRequest } from '../transfer'
+import { applyPacket, downloadPacket, exportBackup, exportCharacter, exportLoot, exportShop, exportWorld, playerDiff, readPacket, type Packet, type PlayerRequest } from '../transfer'
 import { allowsPacket, visibleCharacter } from '../role'
 import { CheckField, Modal, Select, TextArea, valueOf } from './PhaseTwoFields'
 
-const packetNames = { backup: 'Full database backup', character: 'Character sheet', content: 'Custom item/spell pack', shop: 'Shop preset', request: 'Player Request', loot: 'Loot table', world: 'Export DM World Pack' } as const
-
-function download(packet: Packet) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(packet, null, 2)], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `ember-ledger-${packet.kind}.json`
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
+const packetNames = { backup: 'Full database backup', character: 'Character sheet', content: 'Custom item/spell pack', shop: 'Shop preset', request: 'Player Request', loot: 'Loot table', world: 'Export DM World Pack', handout: 'Handout', 'player-notebook': 'Player Notebook packet' } as const
 
 function PacketReview({ packet, apply, close, imported }: { packet: Packet; apply: (targetId?: string) => Promise<void>; close: () => void; imported: (message: string) => void }) {
   const { characters: rawCharacters, customItems, customSpells, shops, lootTables, role } = useLedger()
@@ -27,6 +18,8 @@ function PacketReview({ packet, apply, close, imported }: { packet: Packet; appl
   const local = match ?? characters.find(({ id }) => id === targetId)
   const differences = packet.kind === 'character' ? playerDiff(packet.data.character, local) : []
   const requests = packet.kind === 'request' ? packet.data : null
+  const playerCampaigns = packet.kind === 'character' || packet.kind === 'player-notebook' ? packet.data.playerCampaignNotes
+    : packet.kind === 'handout' ? [packet.data.campaign] : []
   async function confirm() {
     if (packet.kind === 'request') return
     setBusy(true)
@@ -44,8 +37,10 @@ function PacketReview({ packet, apply, close, imported }: { packet: Packet; appl
     {packet.kind === 'backup' && <>
       <p className="danger">Restoring replaces all of this browser’s Ember Ledger data, including DM notes and roll history. Export your current backup first if you want to keep it.</p>
       <p>{packet.data.characters.length} characters · {packet.data.customItems.length} custom items · {packet.data.customSpells.length} custom spells · {packet.data.shops.length} shops · {packet.data.rolls.length} rolls</p>
-      <p>{packet.data.lootTables?.length ?? 0} loot tables · {packet.data.campaigns.length} campaigns · {packet.data.customMonsters.length} custom monsters</p>
+      <p>{packet.data.lootTables?.length ?? 0} loot tables · {packet.data.playerCampaignNotes.length} player campaigns · {packet.data.dmCampaignNotes.length} DM campaigns · {packet.data.customMonsters.length} custom monsters</p>
     </>}
+    {!!playerCampaigns.length && <><p>These notes merge into the Player Campaign Notebook only. DM campaigns are not changed.</p>
+      <ul className="request-list">{playerCampaigns.map(({ id, name, notes }) => <li key={id}>{name}: {notes.map(({ title }) => title).join(', ') || 'No notes'}</li>)}</ul></>}
     {packet.kind === 'character' && <>
       <p><strong>Incoming character:</strong> {packet.data.character.playerData.name || 'Unnamed character'} · Level {packet.data.character.playerData.level}</p>
       {match ? <p>Matched the local character <strong>{match.playerData.name}</strong> by ID.</p> : <>
@@ -103,9 +98,9 @@ function RequestFields({ entries, setEntries }: { entries: PlayerRequest['entrie
 }
 
 export function Transfer() {
-  const { activeId, characters: rawCharacters, customItems, customSpells, shops, lootTables, role, flush, load } = useLedger()
+  const { activeId, characters: rawCharacters, customItems, customSpells, shops, lootTables, playerCampaignNotes, role, flush, load } = useLedger()
   const characters = rawCharacters.map((character) => visibleCharacter(character, role))
-  const formats = (Object.keys(packetNames) as Packet['kind'][]).filter((kind) => allowsPacket(role, kind, 'export')).map((kind) => packetNames[kind])
+  const formats = (Object.keys(packetNames) as Packet['kind'][]).filter((kind) => kind !== 'handout' && allowsPacket(role, kind, 'export')).map((kind) => packetNames[kind])
   const [format, setFormat] = useState<typeof packetNames[Packet['kind']]>(role === 'dm' ? 'Full database backup' : 'Character sheet')
   const [characterId, setCharacterId] = useState(activeId ?? characters[0]?.id ?? '')
   const [shopId, setShopId] = useState(shops[0]?.id ?? '')
@@ -130,7 +125,8 @@ export function Transfer() {
       let packet: Packet
       if (format === 'Full database backup') { await flush(); packet = await exportBackup(role) }
       else if (format === 'Export DM World Pack') { await flush(); packet = await exportWorld(role) }
-      else if (format === 'Character sheet' && character) packet = exportCharacter(character, customItems, customSpells)
+      else if (format === 'Character sheet' && character) packet = exportCharacter(character, customItems, customSpells, playerCampaignNotes)
+      else if (format === 'Player Notebook packet') packet = { ...envelope, kind: 'player-notebook', data: { playerCampaignNotes } }
       else if (format === 'Shop preset' && shop) packet = exportShop(shop, customItems)
       else if (format === 'Loot table' && loot) packet = exportLoot(loot, customItems)
       else if (format === 'Custom item/spell pack') {
@@ -143,7 +139,7 @@ export function Transfer() {
         if (!entries.length) throw new Error('Select at least one item or spell to request.')
         packet = { ...envelope, kind: 'request', data: { characterId: character.id, characterName: character.playerData.name, note: valueOf(form, 'Request note'), entries } }
       } else throw new Error('Select a record to export.')
-      download(packet)
+      downloadPacket(packet)
       setStatus(`${packetNames[packet.kind]} downloaded.`)
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Export failed.')

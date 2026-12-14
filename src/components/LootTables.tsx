@@ -60,7 +60,7 @@ function LootEditor({ table, items, saved, close }: { table?: LootTable; items: 
 }
 
 export function LootTables() {
-  const { lootTables, campaigns, customItems, activeId, characters, saveLootTable, deleteLootTable, assignLoot, appendSession, overrides } = useLedger()
+  const { lootTables, dmCampaignNotes, customItems, activeId, characters, saveLootTable, deleteLootTable, assignLoot, appendSession, overrides } = useLedger()
   const [tableId, setTableId] = useState('')
   const [sessionId, setSessionId] = useState('')
   const [count, setCount] = useState(2)
@@ -72,7 +72,7 @@ export function LootTables() {
   const items = useMemo(() => [...equipment.map((entry) => effectiveEntry('equipment', entry, overrides)), ...customItems.map(customEquipment)].sort((a, b) => a.name.localeCompare(b.name)), [customItems, overrides])
   const names = useMemo(() => new Map(items.map(({ index, name }) => [index, name])), [items])
   const table = sorted.find(({ id }) => id === tableId) ?? sorted[0]
-  const sessions = campaigns.flatMap((campaign) => campaign.notes.filter(({ kind }) => kind === 'Sessions').map((note) => ({ campaign, note, key: JSON.stringify([campaign.id, note.id]) })))
+  const sessions = dmCampaignNotes.flatMap((campaign) => campaign.notes.filter(({ kind }) => kind === 'Sessions').map((note) => ({ campaign, note, key: JSON.stringify([campaign.id, note.id]) })))
   const session = sessions.find(({ key }) => key === sessionId) ?? sessions[0]
   const active = characters.find(({ id }) => id === activeId)
   const describe = ({ reward }: LootRow) => reward.kind === 'item' ? names.get(reward.itemId) ?? 'Missing item' : reward.text

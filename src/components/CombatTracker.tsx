@@ -1,7 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { ArrowRight, Eye, Heart, Plus, RotateCcw, Swords, Trash2 } from 'lucide-react'
-import { advanceTurn, customMonsterSchema, emptyEncounter, initiativeOrder, monsterById, removeCombatant, type Combatant, type MonsterRef } from '../combat'
-import { modifier } from '../rules'
+import { addCombatant, advanceTurn, customMonsterSchema, emptyEncounter, encounterPresetSchema, initiativeOrder, monsterById, monsterCombatant, presetMonsters, removeCombatant, rollInitiative, type Combatant, type MonsterRef } from '../combat'
 import { conditions } from '../srd'
 import { effectiveEntry } from '../srdOverrides'
 import { useLedger } from '../store'
@@ -36,10 +35,8 @@ function CustomMonsterForm({ close, onSave }: { close: () => void; onSave: (id: 
   </form></Modal>
 }
 
-const rollInitiative = (dexterity: number) => 1 + Math.floor(Math.random() * 20) + modifier(dexterity)
-
 export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) => void }) {
-  const { characters, customMonsters, encounter, updateEncounter, updateCombatHp, overrides } = useLedger()
+  const { characters, customMonsters, encounter, updateEncounter, updateCombatHp, overrides, encounterPresets, savePreset, deletePreset, loadPreset } = useLedger()
   const conditionEntries = conditions.map((entry) => effectiveEntry('conditions', entry, overrides))
   const statusNames = new Map(conditionEntries.map(({ index, name }) => [index, name]))
   const [selectedPC, setSelectedPC] = useState('')
@@ -49,6 +46,7 @@ export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) =>
   const [showCreator, setShowCreator] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [conditionFor, setConditionFor] = useState<string>()
+  const [presetError, setPresetError] = useState('')
   const players = characters.filter(({ id }) => !encounter.combatants.some(({ source, refId }) => source === 'character' && refId === id))
   const pc = players.find(({ id }) => id === selectedPC) ?? players[0]
   const available = useMemo(() => (monsterSource === 'custom' ? customMonsters : [...monsterById.values()].map((base) => effectiveEntry('monsters', base, overrides)).map(({ index, name }) => ({ id: index, name })))
@@ -57,14 +55,11 @@ export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) =>
   const order = initiativeOrder(encounter.combatants)
   const current = order.find(({ id }) => id === encounter.turnId)
   const conditionActor = order.find(({ id }) => id === conditionFor)
+  const monsters = presetMonsters(encounter)
   const characterFor = (actor: Combatant) => actor.source === 'character' ? characters.find(({ id }) => id === actor.refId) : undefined
   const displayName = (actor: Combatant) => characterFor(actor)?.playerData.name || actor.name || 'Unnamed combatant'
   function add(actor: Omit<Combatant, 'id' | 'statuses'>) {
-    updateEncounter((current) => {
-      let name = actor.name
-      for (let n = 2; current.combatants.some((entry) => entry.name === name); n++) name = `${actor.name} ${n}`
-      return { ...current, combatants: [...current.combatants, { ...actor, name, id: crypto.randomUUID(), statuses: [] }] }
-    })
+    updateEncounter((current) => addCombatant(current, actor))
   }
   function addPlayer() {
     if (!pc) return
@@ -73,12 +68,8 @@ export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) =>
   }
   function addMonster() {
     if (!selected) return
-    const custom = monsterSource === 'custom' ? customMonsters.find(({ id }) => id === selected.id) : undefined
-    const base = monsterSource === 'srd' ? monsterById.get(selected.id) : undefined
-    const srd = base && effectiveEntry('monsters', base, overrides)
-    if (!custom && !srd) return
-    const hp = custom?.hp ?? srd!.hit_points
-    add({ source: monsterSource, refId: selected.id, name: selected.name, initiative: rollInitiative(custom?.dexterity ?? srd!.dexterity), hp, maxHp: hp })
+    const actor = monsterCombatant({ source: monsterSource, id: selected.id }, customMonsters, overrides)
+    if (actor) add(actor)
   }
   function patch(id: string, changes: Partial<Combatant>) {
     updateEncounter((current) => ({ ...current, combatants: current.combatants.map((entry) => entry.id === id ? { ...entry, ...changes } : entry) }))
@@ -108,6 +99,28 @@ export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) =>
           </div>
         </div>
       </div>
+    </section>
+    <section className="panel section">
+      <h2>Encounter Presets</h2>
+      <p className="muted">Save the current monsters and counts. Loading a preset replaces the active encounter and rolls fresh initiative.</p>
+      <form className="dm-toolbar" onSubmit={(event) => {
+        event.preventDefault()
+        const form = event.currentTarget
+        const parsed = encounterPresetSchema.safeParse({ id: crypto.randomUUID(), name: valueOf(new FormData(form), 'Preset name'), monsters })
+        if (!parsed.success) { setPresetError(parsed.error.issues[0].message); return }
+        savePreset(parsed.data)
+        setPresetError('')
+        form.reset()
+      }}>
+        <Field label="Preset name" required maxLength={200} disabled={!monsters.length} />
+        <button className="btn" disabled={!monsters.length}>Save encounter preset</button>
+      </form>
+      {presetError && <p className="danger" role="alert">{presetError}</p>}
+      {!!encounterPresets.length && <ul className="request-list">{encounterPresets.map(({ id, name, monsters }) => <li className="action-row" key={id}>
+        <strong>{name}</strong><span className="muted">{monsters.reduce((total, { count }) => total + count, 0)} monsters</span>
+        <button className="btn" aria-label={`Load ${name}`} onClick={() => loadPreset(id)}>Load preset</button>
+        <button className="icon-btn" aria-label={`Delete ${name}`} onClick={() => deletePreset(id)}><Trash2 size={15} /></button>
+      </li>)}</ul>}
     </section>
     <section className="panel section">
       <div className="section-header"><h2>Initiative Order <span className="count">{order.length}</span></h2></div>

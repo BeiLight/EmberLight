@@ -1,5 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
+import { unlockDefaultDm } from './verification-helpers.mjs'
 
 const output = new URL('../verification/phase4/', import.meta.url)
 const origin = process.env.APP_URL || 'http://localhost:4173'
@@ -24,7 +25,7 @@ async function verifySidebar(height) {
   }
   try {
     await page.goto(origin)
-    await expect(page.getByRole('combobox', { name: 'Role mode' })).toHaveValue('dm')
+    await unlockDefaultDm(page)
     await page.getByRole('main').getByRole('button', { name: 'Create character', exact: true }).click()
     await create('Rowan Vale')
     await add.click({ timeout: 5000 })
@@ -88,6 +89,7 @@ try {
   }))
 
   await page.goto(origin)
+  await unlockDefaultDm(page)
   await button('Create character').click()
   await field('Character name', dialog).fill('Rowan')
   await button('Create character', dialog).click()
@@ -200,7 +202,7 @@ try {
   await heading('Initiative Order').waitFor()
   await expect(page.getByText('Prone', { exact: true }).first()).toBeVisible()
   await expect(page.getByRole('region', { name: 'Right panel' }).getByText('Monster Stat Block')).toHaveCount(0)
-  for (const name of ['Loot Tables', 'Campaign Notebook', 'Custom Creator', 'Monster Stat Block']) await expect(button(name, side)).toHaveCount(0)
+  for (const name of ['Loot Tables', 'DM Campaign Notebook', 'Custom Creator', 'Monster Stat Block']) await expect(button(name, side)).toHaveCount(0)
   for (const name of ['Add player', 'Add monster', 'Next turn', 'Goblin']) await expect(button(name)).toHaveCount(0)
   await expect(field('HP for Goblin')).toHaveCount(0)
   await expect(button('DM-Only Notes')).toHaveCount(0)
@@ -231,8 +233,11 @@ try {
   await expect(button('Edit Entry')).toHaveCount(0)
   console.log('PASS: Player views omit private data, honor restricted routes, block trade overrides, and can import shared world rules.')
 
-  await role.selectOption('dm')
+  await unlockDefaultDm(page)
   await button('Settings', side).click()
+  await button('Clear PIN').click()
+  await field('Current PIN', dialog).fill('1211')
+  await button('Remove PIN', dialog).click()
   await button('Set PIN').click()
   await field('New PIN', dialog).fill('0123')
   await button('Save PIN', dialog).click()

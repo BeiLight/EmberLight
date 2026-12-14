@@ -26,7 +26,8 @@ const workspace = {
   transfer: { label: 'JSON Manager', Icon: Archive },
   loot: { label: 'Loot Tables', Icon: Gift },
   combat: { label: 'Combat Tracker', Icon: Swords },
-  notebook: { label: 'Campaign Notebook', Icon: BookOpenText },
+  notebook: { label: 'DM Campaign Notebook', Icon: BookOpenText },
+  playerNotebook: { label: 'Player Campaign Notebook', Icon: BookOpenText },
   monster: { label: 'Monster Stat Block', Icon: Scroll },
   settings: { label: 'Settings', Icon: Settings2 },
 }
@@ -77,7 +78,8 @@ export function App() {
       case 'transfer': return <Transfer />
       case 'loot': return <LootTables />
       case 'combat': return role === 'dm' ? <CombatTracker inspect={(reference) => inspect(reference, pane)} /> : <InitiativeView order={order} />
-      case 'notebook': return <Notebook />
+      case 'notebook': return <Notebook key="dm" scope="dm" />
+      case 'playerNotebook': return <Notebook key="player" scope="player" />
       case 'monster': return <MonsterBlock focused={focusedMonster} select={setFocusedMonster} />
       case 'settings': return <Settings />
       case 'character': return active ? <CharacterSheet key={active.id} character={active} /> : <section className="empty-home">

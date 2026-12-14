@@ -1,13 +1,14 @@
 import { create } from 'zustand'
-import { db, newCharacter, seedStarterLoot, type Character, type PlayerData } from './db'
+import { db, newCharacter, seedSettings, seedStarterLoot, type Character, type PlayerData } from './db'
 import { catalogItem, catalogSpell, type CustomItem, type CustomSpell } from './custom'
 import { changeInventory, purchase, removeOne, saleValue, sell, shopOffers, type Merchant, type Purchase } from './shop'
 import type { Roll } from './dice'
-import type { Campaign } from './campaign'
-import { emptyEncounter, removeCombatant, type CustomMonster, type Encounter } from './combat'
+import type { Campaign, NotebookScope } from './campaign'
+import { emptyEncounter, encounterFromPreset, removeCombatant, type CustomMonster, type Encounter, type EncounterPreset } from './combat'
 import { evaluateCurrency, type LootReward, type LootTable } from './loot'
-import { allowedScreen, defaultSettings, hashPin, verifyPin, type Role, type Screen, type Settings } from './role'
+import { allowedScreen, defaultSettings, hashPin, startup, verifyPin, type Role, type Screen, type Settings } from './role'
 import { overrideMap, type SrdOverride, type SrdOverrides } from './srdOverrides'
+import { recordCoinChange } from './coinLedger'
 
 export type { Screen } from './role'
 
@@ -21,9 +22,11 @@ type Ledger = {
   customSpells: CustomSpell[]
   shops: Merchant[]
   lootTables: LootTable[]
-  campaigns: Campaign[]
+  playerCampaignNotes: Campaign[]
+  dmCampaignNotes: Campaign[]
   customMonsters: CustomMonster[]
   encounter: Encounter
+  encounterPresets: EncounterPreset[]
   screen: Screen
   role: Role
   settings: Settings
@@ -34,7 +37,7 @@ type Ledger = {
   requestRole: (role: Role) => void
   unlockDm: (pin: string) => Promise<boolean>
   closeUnlock: () => void
-  saveSettings: (changes: Partial<Pick<Settings, 'startupRole' | 'animationMs'>>) => void
+  saveSettings: (changes: Partial<Pick<Settings, 'defaultRole' | 'animationMs'>>) => void
   changePin: (current: string, next: string | null) => Promise<boolean>
   collapsed: boolean
   diceOpen: boolean
@@ -43,7 +46,7 @@ type Ledger = {
   createCharacter: (name: string) => void
   selectCharacter: (id: string) => void
   deleteCharacter: (id: string) => void
-  updatePlayer: (update: (player: PlayerData) => Partial<PlayerData>) => void
+  updatePlayer: (update: (player: PlayerData) => Partial<Omit<PlayerData, 'coinLedger'>>, reason?: string) => void
   updateNotes: (text: string) => void
   addItem: (id: string) => void
   changeQuantity: (id: string, quantity: number) => void
@@ -59,10 +62,13 @@ type Ledger = {
   saveLootTable: (table: LootTable) => void
   deleteLootTable: (id: string) => void
   assignLoot: (reward: LootReward) => { ok: boolean; message: string }
-  saveCampaign: (campaign: Campaign) => void
-  deleteCampaign: (id: string) => void
+  saveCampaign: (scope: NotebookScope, campaign: Campaign) => void
+  deleteCampaign: (scope: NotebookScope, id: string) => void
   appendSession: (campaignId: string, noteId: string, markdown: string) => boolean
   saveMonster: (monster: CustomMonster) => void
+  savePreset: (preset: EncounterPreset) => void
+  deletePreset: (id: string) => void
+  loadPreset: (id: string) => void
   updateEncounter: (update: (encounter: Encounter) => Encounter) => void
   updateCombatHp: (id: string, hp: number) => void
   addRoll: (roll: Roll) => void
@@ -106,24 +112,23 @@ export const useLedger = create<Ledger>((set, get) => {
   }
   return {
     ready: false, error: '', characters: [], activeId: null, rolls: [], customItems: [], customSpells: [], shops: [],
-    lootTables: [], campaigns: [], customMonsters: [], encounter: emptyEncounter(),
+    lootTables: [], playerCampaignNotes: [], dmCampaignNotes: [], customMonsters: [], encounter: emptyEncounter(), encounterPresets: [],
     screen: 'character', collapsed: false, diceOpen: false,
     role: 'player', settings: defaultSettings, unlockPending: false, overrides: overrideMap([]),
     async load() {
       try {
-        await seedStarterLoot()
-        const [characters, active, rolls, customItems, customSpells, shops, lootTables, campaigns, customMonsters, encounter, storedSettings, overrides] = await Promise.all([
+        await Promise.all([seedStarterLoot(), seedSettings()])
+        const [characters, active, rolls, customItems, customSpells, shops, lootTables, playerCampaignNotes, dmCampaignNotes, customMonsters, encounter, storedSettings, overrides, encounterPresets] = await Promise.all([
           db.characters.toArray(), db.preferences.get('activeCharacter'), db.rolls.orderBy('id').reverse().toArray(),
           db.customItems.toArray(), db.customSpells.toArray(), db.shops.toArray(),
-          db.lootTables.toArray(), db.campaigns.toArray(), db.customMonsters.toArray(), db.encounters.get('active'),
-          db.settings.get('local'), db.srdOverrides.toArray(),
+          db.lootTables.toArray(), db.playerCampaignNotes.toArray(), db.dmCampaignNotes.toArray(), db.customMonsters.toArray(), db.encounters.get('active'),
+          db.settings.get('local'), db.srdOverrides.toArray(), db.encounterPresets.toArray(),
         ])
         const activeId = characters.find(({ id }) => id === active?.value)?.id ?? characters[0]?.id ?? null
         const settings = storedSettings ?? defaultSettings
-        const startup = !get().ready
-        const role = startup ? settings.pinHash ? 'player' : settings.startupRole : get().role
-        set({ ready: true, characters, activeId, rolls, customItems, customSpells, shops, lootTables, campaigns, customMonsters, encounter: encounter ?? emptyEncounter(), settings, role, overrides: overrideMap(overrides),
-          unlockPending: startup && settings.startupRole === 'dm' && !!settings.pinHash, screen: allowedScreen(role, get().screen), error: '' })
+        const { role, unlockPending } = get().ready ? get() : startup(settings)
+        set({ ready: true, characters, activeId, rolls, customItems, customSpells, shops, lootTables, playerCampaignNotes, dmCampaignNotes, customMonsters, encounter: encounter ?? emptyEncounter(), encounterPresets, settings, role, overrides: overrideMap(overrides),
+          unlockPending, screen: allowedScreen(role, get().screen), error: '' })
       } catch {
         set({ error: 'Could not open local storage. Check this browser’s site storage settings.' })
       }
@@ -188,9 +193,9 @@ export const useLedger = create<Ledger>((set, get) => {
         if (encounter !== state.encounter) await db.encounters.put(encounter)
       }))
     },
-    updatePlayer(update) {
+    updatePlayer(update, reason = 'Manual coin edit') {
       edit((character) => ({
-        ...character, playerData: { ...character.playerData, ...update(character.playerData) },
+        ...character, playerData: recordCoinChange(character.playerData, { ...character.playerData, ...update(character.playerData) }, reason),
       }))
     },
     updateNotes(text) {
@@ -283,13 +288,13 @@ export const useLedger = create<Ledger>((set, get) => {
       if (!offer) return { kind: 'unavailable', message: 'This item is not offered by this shop.' }
       const result = purchase(character.playerData, offer, merchant, override)
       if (result.kind !== 'purchased') return result
-      const next = { ...character, playerData: result.player }
+      const next = { ...character, playerData: recordCoinChange(character.playerData, result.player, `Bought ${offer.item.name}`) }
       set({ characters: upsert(characters, next), shops: result.merchant ? upsert(shops, result.merchant) : shops })
       persist(() => db.transaction('rw', db.characters, db.shops, async () => {
         await db.characters.put(next)
         if (result.merchant) await db.shops.put(result.merchant)
       }))
-      return result
+      return { ...result, player: next.playerData }
     },
     sellItem(id, price) {
       const { characters, activeId, customItems } = get()
@@ -298,7 +303,7 @@ export const useLedger = create<Ledger>((set, get) => {
       if (!character || !item) return false
       const playerData = sell(character.playerData, item, get().role === 'dm' ? price : saleValue(item))
       if (!playerData) return false
-      edit((current) => ({ ...current, playerData }))
+      edit((current) => ({ ...current, playerData: recordCoinChange(current.playerData, playerData, `Sold ${item.name}`) }))
       return true
     },
     saveLootTable(table) {
@@ -323,7 +328,7 @@ export const useLedger = create<Ledger>((set, get) => {
       if (coins) {
         const next = character.playerData.currency[coins.unit] + coins.amount
         if (!Number.isSafeInteger(next)) return { ok: false, message: 'Coin balance is too large.' }
-        updatePlayer(({ currency }) => ({ currency: { ...currency, [coins.unit]: next } }))
+        updatePlayer(({ currency }) => ({ currency: { ...currency, [coins.unit]: next } }), 'Loot Table Roll')
         return { ok: true, message: `Added ${coins.amount} ${coins.unit.toUpperCase()} to ${character.playerData.name}.` }
       }
       updatePlayer(({ inventory }) => {
@@ -332,18 +337,23 @@ export const useLedger = create<Ledger>((set, get) => {
       })
       return { ok: true, message: `Added ${reward.text} to ${character.playerData.name}.` }
     },
-    saveCampaign(campaign) {
-      set({ campaigns: upsert(get().campaigns, campaign) })
-      persist(() => db.campaigns.put(campaign))
+    saveCampaign(scope, campaign) {
+      if (scope === 'dm' && get().role !== 'dm') return
+      const key = scope === 'dm' ? 'dmCampaignNotes' : 'playerCampaignNotes'
+      set({ [key]: upsert(get()[key], campaign) })
+      persist(() => db[key].put(campaign))
     },
-    deleteCampaign(id) {
-      set({ campaigns: get().campaigns.filter((campaign) => campaign.id !== id) })
-      persist(() => db.campaigns.delete(id))
+    deleteCampaign(scope, id) {
+      if (scope === 'dm' && get().role !== 'dm') return
+      const key = scope === 'dm' ? 'dmCampaignNotes' : 'playerCampaignNotes'
+      set({ [key]: get()[key].filter((campaign) => campaign.id !== id) })
+      persist(() => db[key].delete(id))
     },
     appendSession(campaignId, noteId, markdown) {
-      const campaign = get().campaigns.find(({ id }) => id === campaignId)
+      if (get().role !== 'dm') return false
+      const campaign = get().dmCampaignNotes.find(({ id }) => id === campaignId)
       if (!campaign?.notes.some(({ id, kind }) => id === noteId && kind === 'Sessions')) return false
-      get().saveCampaign({ ...campaign, notes: campaign.notes.map((note) => note.id === noteId
+      get().saveCampaign('dm', { ...campaign, notes: campaign.notes.map((note) => note.id === noteId
         ? { ...note, markdown: note.markdown.trimEnd() ? `${note.markdown.trimEnd()}\n\n${markdown}` : markdown }
         : note) })
       return true
@@ -352,6 +362,22 @@ export const useLedger = create<Ledger>((set, get) => {
       if (get().role !== 'dm') return
       set({ customMonsters: upsert(get().customMonsters, monster) })
       persist(() => db.customMonsters.put(monster))
+    },
+    savePreset(preset) {
+      if (get().role !== 'dm') return
+      set({ encounterPresets: upsert(get().encounterPresets, preset) })
+      persist(() => db.encounterPresets.put(preset))
+    },
+    deletePreset(id) {
+      if (get().role !== 'dm') return
+      set({ encounterPresets: get().encounterPresets.filter((preset) => preset.id !== id) })
+      persist(() => db.encounterPresets.delete(id))
+    },
+    loadPreset(id) {
+      const { role, encounterPresets, customMonsters, overrides } = get()
+      if (role !== 'dm') return
+      const preset = encounterPresets.find((entry) => entry.id === id)
+      if (preset) get().updateEncounter(() => encounterFromPreset(preset, customMonsters, overrides))
     },
     updateEncounter(update) {
       if (get().role !== 'dm') return

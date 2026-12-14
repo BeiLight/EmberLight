@@ -61,7 +61,7 @@ Sell one item at a time from Inventory, starting at half its base price
 
 **JSON Manager** exchanges files without a network connection. A full backup
 includes private DM notes and replaces the entire ledger on restore. Character
-packets omit DM notes; an ID match updates player data only. For an unmatched
+packets omit DM notes and include the Player Campaign Notebook; an ID match updates player data only. For an unmatched
 ID, review the diff and choose a new character or an existing local character.
 Custom content packs and shop presets import independently. A Player Request
 lists selected items or spells for DM review and never changes a character.
@@ -72,26 +72,39 @@ lists selected items or spells for DM review and never changes a character.
 send linked items, text finds, or denomination-specific coins to a character,
 or copy a result to a campaign session. Export a single table with its linked
 custom items in **JSON Manager**. Full backups also include campaigns, custom
-monsters, and the active encounter.
+monsters, saved encounter presets, and the active encounter.
 
 **Combat Tracker** links player characters and tracks SRD or custom monsters,
 initiative, turns, HP, and timed conditions. Counters tick at the start of
-each round. **Campaign Notebook** organizes Markdown notes into sessions,
-NPCs, and locations. At viewport widths of 1280 px or more, **DM Split-View**
+each round. To reuse a monster lineup, add its monsters, name and save an
+**Encounter Preset**, then click **Load preset** to replace the current
+encounter and roll fresh initiative. At viewport widths of 1280 px or more, **DM Split-View**
 lets you use any two views side by side.
+
+The **Player Campaign Notebook** organizes public Markdown into sessions,
+NPCs, locations, and quests. The **DM Campaign Notebook** is separate and
+private; older campaign notes migrate there. Character files and **Player
+Notebook packets** merge public notes by campaign and note ID. For a single
+DM note, choose **Export Handout JSON**, then import it from **JSON Manager**
+into the Player Campaign Notebook. To strip a private section from the
+handout, put `:::secret` or `:::dm` on its own line before it and close it
+with `:::` on its own line. Leave the strip option checked and review the file
+before sharing; unmarked text is included.
 
 ## Play, edit, and share rules
 
-Switch to **Player Mode** for the character sheet, shops, player compendium,
-and read-only initiative. **DM Mode** adds private notes and campaign,
-encounter, and content controls. Set a local four-digit convenience PIN and
-choose the startup role or dice animation speed in **Settings**. The PIN
-does not encrypt this browser’s data.
+Ember Ledger starts in **Player Mode** by default. Choose **DM Mode** and enter
+the default PIN **1211** to unlock private notes, encounters, and content
+controls. Use **Settings → Role & Security → Change PIN** to replace it, or
+clear it there. Settings also controls the startup role and visual dice
+animation speed. The PIN is a local convenience lock, not encryption.
 
 The sheet opens in **Play Mode**, with build fields locked and live trackers
 available. Use **Edit Sheet** to change abilities, proficiencies, identity,
 maximums, and features. Equip armor, shields, and weapons from Inventory.
 Use short and long rests to spend or recover hit dice and recharge features.
+Open the **Coin Transaction Ledger** in Inventory → Currency to see timestamped
+changes from trade, loot, DM override edits, and manual coin edits.
 In DM Mode, edit SRD entries or reset them to the bundled defaults. Share
 rules, custom content, and shops with **Export DM World Pack** in JSON Manager.
 
@@ -107,6 +120,8 @@ shops, custom content, and JSON round trips. Run `npm run verify:phase3` to
 check loot, combat, the notebook, split-view, and updated backups.
 Run `npm run verify:phase4` to check the role switch, PIN, sheet, rests,
 SRD edits, World Pack, and settings.
+Run `npm run verify:phase4b` for default Player startup, separate notebooks,
+handouts, coin transactions, and preset loading.
 
 ## SRD attribution
 

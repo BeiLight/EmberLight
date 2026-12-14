@@ -68,7 +68,7 @@ function DmEdit({ player, close }: { player: PlayerData; close: () => void }) {
       setError('Enter a valid nonnegative whole number in every field.')
       return
     }
-    updatePlayer(() => ({ currency, stats, hp, conditions: conditions.filter(({ name }) => data.has(name)).map(({ index }) => index) }))
+    updatePlayer(() => ({ currency, stats, hp, conditions: conditions.filter(({ name }) => data.has(name)).map(({ index }) => index) }), 'DM Override')
     close()
   }
   return <form className="phase-form" onSubmit={submit}>

@@ -43,7 +43,7 @@ export function Settings() {
     <header className="compendium-hero"><p className="eyebrow"><Settings2 size={16} /> LOCAL PREFERENCES</p><h1>Settings</h1><p>Manage your workspace on this device.</p></header>
     <div className="phase-grid settings-grid">
       <section className="panel section phase-form"><h2>Role &amp; Security</h2><RoleSwitcher />
-        <label className="field">Default startup mode<select aria-label="Default startup mode" value={settings.startupRole} onChange={(event) => saveSettings({ startupRole: event.target.value as Role })}>
+        <label className="field">Default startup mode<select aria-label="Default startup mode" value={settings.defaultRole} onChange={(event) => saveSettings({ defaultRole: event.target.value as Role })}>
           {Object.entries(roleTitle).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
         </select></label>
         <p className="muted">The PIN is a local convenience lock, not encryption or account security.</p>

@@ -128,6 +128,13 @@ export function CharacterSheet({ character }: { character: VisibleCharacter }) {
           <h2><Coins size={18} /> Currency</h2>
           <div className="currency-grid">{denominations.map((key) => <NumberField key={key} label={key.toUpperCase()} value={player.currency[key]} set={(value) => updatePlayer(({ currency }) => ({ currency: { ...currency, [key]: value } }))} />)}</div>
           <p className="muted fine-print">Each denomination is tracked independently.</p>
+          <details>
+            <summary>Coin Transaction Ledger <span className="count">{player.coinLedger.length}</span></summary>
+            {player.coinLedger.length ? <ol className="request-list">{[...player.coinLedger].reverse().map(({ amount, unit, reason, timestamp }, index) => <li key={index}>
+              <strong>{amount > 0 ? '+' : ''}{amount} {unit.toUpperCase()}: {reason}</strong>
+              {' · '}<time dateTime={new Date(timestamp).toISOString()}>{new Date(timestamp).toLocaleString()}</time>
+            </li>)}</ol> : <p className="muted">No coin transactions yet.</p>}
+          </details>
         </section>
       </div>
       <section className="panel section">
