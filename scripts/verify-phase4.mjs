@@ -2,9 +2,55 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 
 const output = new URL('../verification/phase4/', import.meta.url)
+const origin = process.env.APP_URL || 'http://localhost:4173'
 await mkdir(output, { recursive: true })
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+
+async function verifySidebar(height) {
+  const page = await browser.newPage({ viewport: { width: 1440, height } })
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  const sidebar = page.getByRole('complementary', { name: 'Sidebar' })
+  const add = sidebar.getByRole('button', { name: 'New character', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'New character', exact: true })
+  const collapse = sidebar.getByRole('button', { name: 'Collapse sidebar', exact: true })
+  const expand = sidebar.getByRole('button', { name: 'Expand sidebar', exact: true })
+  async function create(name) {
+    await dialog.getByLabel('Character name', { exact: true }).fill(name)
+    await dialog.getByRole('button', { name: 'Create character', exact: true }).click()
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+    await expect(sidebar.getByRole('button', { name, exact: true })).toHaveCount(1)
+  }
+  try {
+    await page.goto(origin)
+    await expect(page.getByRole('combobox', { name: 'Role mode' })).toHaveValue('dm')
+    await page.getByRole('main').getByRole('button', { name: 'Create character', exact: true }).click()
+    await create('Rowan Vale')
+    await add.click({ timeout: 5000 })
+    await create('Mira Fern')
+    await collapse.click({ timeout: 5000 })
+    await expect(expand).toBeVisible()
+    await add.click({ timeout: 5000 })
+    await create('Ash Oak')
+    await expect(sidebar.locator('.roster-item')).toHaveCount(3)
+    if (height === 650) {
+      await expand.click()
+      await add.scrollIntoViewIfNeeded()
+      for (const name of ['Rowan Vale', 'Mira Fern', 'Ash Oak', 'New character']) {
+        await expect(sidebar.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+      }
+      await page.screenshot({ path: new URL('07-short-viewport-roster.png', output).pathname })
+    }
+    expect(errors).toEqual([])
+    console.log(`PASS: Chromium 1440×${height}; created three characters using the empty sheet, expanded sidebar, and collapsed sidebar; zero console or page errors.`)
+  } finally {
+    await page.close()
+  }
+}
+
 try {
+  for (const height of [600, 650, 700, 900]) await verifySidebar(height)
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -29,8 +75,19 @@ try {
     return JSON.parse(await readFile(await file.path(), 'utf8'))
   }
   const upload = (packet) => field('Choose JSON file').setInputFiles({ name: 'packet.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(packet)) })
+  const storedPinHash = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('ember-ledger')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const transaction = db.transaction('settings')
+      const stored = transaction.objectStore('settings').get('local')
+      transaction.oncomplete = () => { resolve(stored.result?.pinHash ?? null); db.close() }
+      transaction.onerror = () => { reject(transaction.error); db.close() }
+    }
+  }))
 
-  await page.goto(process.env.APP_URL || 'http://localhost:4173')
+  await page.goto(origin)
   await button('Create character').click()
   await field('Character name', dialog).fill('Rowan')
   await button('Create character', dialog).click()
@@ -191,11 +248,16 @@ try {
   await field('DM PIN', dialog).fill('0123')
   await button('Unlock', dialog).click()
   await expect(role).toHaveValue('dm')
+  const oldPinHash = await storedPinHash()
   await button('Change PIN').click()
   await field('Current PIN', dialog).fill('0123')
   await field('New PIN', dialog).fill('0404')
   await button('Save PIN', dialog).click()
   await expect(dialog).toHaveCount(0)
+  await expect.poll(async () => {
+    const hash = await storedPinHash()
+    return !!hash && hash !== oldPinHash
+  }).toBe(true)
   await page.reload()
   await expect(role).toBeEnabled()
   await expect(role).toHaveValue('player')
@@ -210,6 +272,7 @@ try {
   await role.selectOption('dm')
   await field('DM PIN', dialog).fill('0404')
   await button('Unlock', dialog).click()
+  await expect(role).toHaveValue('dm')
   await button('Clear PIN').click()
   await field('Current PIN', dialog).fill('0404')
   await button('Remove PIN', dialog).click()

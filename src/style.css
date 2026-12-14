@@ -35,7 +35,7 @@ h4 { font-size: 14px; font-weight: 700; }
 
 .layout { --side: 242px; }
 .layout.collapsed { --side: 70px; }
-.sidebar { position: fixed; inset: 0 auto 0 0; z-index: 2; display: flex; flex-direction: column; width: var(--side); padding: 22px 14px 14px; background: var(--nav); border-right: 1px solid var(--line); }
+.sidebar { position: fixed; inset: 0 auto 0 0; z-index: 2; display: flex; flex-direction: column; width: var(--side); padding: 22px 14px 14px; overflow-y: auto; background: var(--nav); border-right: 1px solid var(--line); }
 .brand { display: flex; gap: 11px; align-items: center; padding: 0 4px 26px; white-space: nowrap; }
 .brand img { flex: 0 0 40px; }
 .brand strong { display: block; font: 600 19px Georgia, serif; }
@@ -46,7 +46,7 @@ h4 { font-size: 14px; font-weight: 700; }
 .nav-item > svg { flex-shrink: 0; }
 .nav-item:hover { background: #252632; color: #fff; }
 .nav-item.current { color: var(--accent); background: var(--accent-bg); }
-.roster { display: block; overflow-y: auto; }
+.roster { display: block; flex-shrink: 0; }
 .roster-item { margin-bottom: 4px; }
 .roster-item.selected { background: #23242f; color: #eeeaf2; }
 .initial { display: grid; place-items: center; flex: 0 0 24px; height: 24px; border-radius: 6px; font: 600 14px Georgia, serif; color: var(--accent); background: #372e34; }
