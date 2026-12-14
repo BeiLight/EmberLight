@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Fuse from 'fuse.js'
 import { Backpack, BookOpen, ChevronRight, HeartPulse, PackageOpen, Plus, Search, Shield, Sparkles, Swords } from 'lucide-react'
 import type { Character } from '../db'
+import { customEquipment, customSpellEntry } from '../custom'
 import { categories, categoryOf, conditions, equipment, equipmentDescription, monsters, spells } from '../srd'
 import { useLedger } from '../store'
 import { EquipmentDetails } from './EquipmentDetails'
@@ -14,28 +15,28 @@ const groups = [
   { id: 'conditions', label: 'Conditions', Icon: HeartPulse },
 ] as const
 type Group = typeof groups[number]['id']
-type Entry =
+type Entry = (
   | { kind: 'equipment'; item: typeof equipment[number] }
-  | { kind: 'spells'; item: typeof spells[number] }
+  | { kind: 'spells'; item: typeof spells[number] | ReturnType<typeof customSpellEntry> }
   | { kind: 'monsters'; item: typeof monsters[number] }
   | { kind: 'conditions'; item: typeof conditions[number] }
+)
+type Listing = Entry & { filter: string; description: string; custom?: true }
 
 function crLabel(cr: number) {
   return ({ 0.125: '1/8', 0.25: '1/4', 0.5: '1/2' } as Record<number, string>)[cr] ?? String(cr)
 }
 
-const listings = {
+const srdListings: Record<Group, Listing[]> = {
   equipment: equipment.map((item) => ({ kind: 'equipment', item, filter: categoryOf(item), description: equipmentDescription(item).join(' ') }) as const),
   spells: spells.map((item) => ({ kind: 'spells', item, filter: String(item.level), description: item.desc.join(' ') }) as const),
   monsters: monsters.map((item) => ({ kind: 'monsters', item, filter: String(item.challenge_rating), description: `${item.type} ${item.size}` }) as const),
   conditions: conditions.map((item) => ({ kind: 'conditions', item, filter: item.index, description: item.desc.join(' ') }) as const),
 }
-type Listing = typeof listings[Group][number]
-
-const indexes = Object.fromEntries(groups.map(({ id }) => [id, new Fuse<Listing>(listings[id], {
+const createIndex = (entries: Listing[]) => new Fuse(entries, {
   keys: [{ name: 'item.name', weight: 0.85 }, { name: 'description', weight: 0.15 }],
   threshold: 0.33, ignoreLocation: true,
-})])) as Record<Group, Fuse<Listing>>
+})
 
 const options: Record<Group, [string, string][]> = {
   equipment: categories.map((name) => [name, name]),
@@ -64,7 +65,7 @@ function EntryDetails({ entry }: { entry: Entry }) {
   if (entry.kind === 'spells') {
     const { item } = entry
     return <div className="details">
-      <Info data={{ 'Casting time': item.casting_time, Range: item.range, Components: item.components.join(', '), Duration: item.duration, Concentration: item.concentration ? 'Yes' : 'No', Ritual: item.ritual ? 'Yes' : 'No', Classes: item.classes.map(({ name }) => name).join(', ') }} />
+      <Info data={{ 'Casting time': item.casting_time, Range: item.range, Components: item.components.join(', ') || 'None', Duration: item.duration, Concentration: item.concentration ? 'Yes' : 'No', ...(item.ritual !== undefined && { Ritual: item.ritual ? 'Yes' : 'No' }), ...(item.classes.length > 0 && { Classes: item.classes.map(({ name }) => name).join(', ') }) }} />
       {item.material && <p><strong>Materials:</strong> {item.material}</p>}
       {item.desc.map((text, i) => <p key={i}>{text}</p>)}
       {!!item.higher_level?.length && <div className="detail-list"><h4>At higher levels</h4>{item.higher_level.map((text, i) => <p key={i}>{text}</p>)}</div>}
@@ -88,19 +89,25 @@ function EntryDetails({ entry }: { entry: Entry }) {
 }
 
 export function Compendium({ active }: { active?: Character }) {
-  const { addItem, unpack, toggleSpell } = useLedger()
+  const { addItem, unpack, toggleSpell, customItems, customSpells } = useLedger()
   const [group, setGroup] = useState<Group>('equipment')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [status, setStatus] = useState('')
-  const matches = (query.trim() ? indexes[group].search(query.trim()).map(({ item }) => item) : listings[group]).filter((item) => !filter || filter === item.filter)
+  const listings: Record<Group, Listing[]> = useMemo(() => ({
+    ...srdListings,
+    equipment: [...srdListings.equipment, ...customItems.map((item): Listing => ({ kind: 'equipment', item: customEquipment(item), filter: item.category, description: item.bio, custom: true }))],
+    spells: [...srdListings.spells, ...customSpells.map((spell): Listing => ({ kind: 'spells', item: customSpellEntry(spell), filter: String(spell.level), description: spell.description, custom: true }))],
+  }), [customItems, customSpells])
+  const index = useMemo(() => createIndex(listings[group]), [listings, group])
+  const matches = (query.trim() ? index.search(query.trim()).map(({ item }) => item) : listings[group]).filter((item) => !filter || filter === item.filter)
   const entry = matches.find(({ item }) => item.index === selectedId) ?? matches[0]
   const spellAdded = entry?.kind === 'spells' && active?.playerData.spellbook.includes(entry.item.index)
   const GroupIcon = groups.find(({ id }) => id === group)!.Icon
 
   return <>
-    <header className="compendium-hero"><p className="eyebrow"><BookOpen size={15} /> THE REFERENCE ARCHIVE</p><h1>SRD Compendium</h1><p>Search the 5e open rules, from adventuring gear to monsters and spells.</p></header>
+    <header className="compendium-hero"><p className="eyebrow"><BookOpen size={15} /> THE REFERENCE ARCHIVE</p><h1>SRD Compendium</h1><p>Search the 5e open rules alongside your custom items and spells.</p></header>
     <nav className="tabs" aria-label="Compendium sections">{groups.map(({ id, label, Icon }) => <button key={id} aria-pressed={group === id} onClick={() => { setGroup(id); setQuery(''); setFilter(''); setSelectedId(''); setStatus('') }}><Icon size={17} />{label}<span className="count">{listings[id].length}</span></button>)}</nav>
     <div className="compendium-tools">
       <div className="search"><Search size={18} /><input type="search" aria-label="Search compendium" placeholder={`Search ${group}…`} value={query} onChange={(e) => { setQuery(e.target.value); setStatus('') }} /></div>
@@ -109,13 +116,13 @@ export function Compendium({ active }: { active?: Character }) {
     <div className="compendium-grid">
       <section className="panel results" aria-label="Search results">
         <div className="results-heading"><span>{matches.length} {matches.length === 1 ? 'entry' : 'entries'}</span><GroupIcon size={16} /></div>
-        <div className="results-list">{matches.map((result) => <button className="result" key={result.item.index} aria-pressed={entry?.item.index === result.item.index} onClick={() => { setSelectedId(result.item.index); setStatus('') }}><span><strong>{result.item.name}</strong><small>{subtitle(result)}</small></span><ChevronRight size={15} /></button>)}
+        <div className="results-list">{matches.map((result) => <button className="result" key={result.item.index} aria-pressed={entry?.item.index === result.item.index} onClick={() => { setSelectedId(result.item.index); setStatus('') }}><span><strong>{result.item.name}</strong><small>{subtitle(result)}{result.custom && ' · Custom'}</small></span><ChevronRight size={15} /></button>)}
           {!matches.length && <p className="muted fine-print">No matches. Try another search or filter.</p>}
         </div>
       </section>
       <section className="panel compendium-details" aria-label="Entry details">
         {!entry ? <div className="small-empty"><BookOpen size={24} /><p>No entry to display.</p></div> : <>
-          <div className="entry-header"><div className="summary-icon"><GroupIcon size={21} /></div><div><p className="eyebrow">{subtitle(entry)}</p><h2>{entry.item.name}</h2></div></div>
+          <div className="entry-header"><div className="summary-icon"><GroupIcon size={21} /></div><div><p className="eyebrow">{subtitle(entry)}{entry.custom && ' · Custom'}</p><h2>{entry.item.name}</h2></div></div>
           <EntryDetails entry={entry} />
           {(entry.kind === 'equipment' || entry.kind === 'spells') && <div className="entry-actions">
             <p className="active-status"><Shield size={15} /> {active ? `Active character: ${active.playerData.name || 'Unnamed character'}` : 'Create a character to use these actions.'}</p>

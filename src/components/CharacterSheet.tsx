@@ -2,9 +2,11 @@ import { useRef, useState } from 'react'
 import { Backpack, BookOpen, CircleAlert, Coins, Heart, LockKeyhole, Minus, PackageOpen, Plus, ScrollText, Shield, Sparkles, Swords, Trash2, Zap } from 'lucide-react'
 import type { Character } from '../db'
 import { abilities, abilityNames, armorClass, carryingCapacity, denominations, inventoryWeight, modifier, proficiency, signed, skills, type Skill } from '../rules'
-import { categoryOf, equipmentById, itemWeight, spellById } from '../srd'
+import { catalogItem, catalogSpell } from '../custom'
+import { categoryOf, conditions, itemWeight, type Equipment } from '../srd'
 import { useLedger } from '../store'
 import { EquipmentDetails } from './EquipmentDetails'
+import { SellItem } from './SellItem'
 
 const tabs = [
   { id: 'overview', label: 'Overview', Icon: ScrollText },
@@ -22,16 +24,18 @@ function NumberField({ label, value, set, min = 0, max = 999999 }: { label: stri
 
 export function CharacterSheet({ character }: { character: Character }) {
   const [tab, setTab] = useState<typeof tabs[number]['id']>('overview')
+  const [selling, setSelling] = useState<Equipment>()
   const deleteDialog = useRef<HTMLDialogElement>(null)
-  const { updatePlayer, updateNotes, navigate, deleteCharacter, changeQuantity, unpack, toggleSpell } = useLedger()
+  const { updatePlayer, updateNotes, navigate, deleteCharacter, changeQuantity, unpack, toggleSpell, customItems, customSpells } = useLedger()
   const { playerData: player, dmNotes } = character
   const prof = proficiency(player.level)
-  const weight = inventoryWeight(player.inventory, player.currency)
+  const getItem = (id: string) => catalogItem(customItems, id)
+  const weight = inventoryWeight(player.inventory, player.currency, getItem)
   const capacity = carryingCapacity(player.stats.str)
-  const ac = armorClass(player.stats.dex, player.equipped.armor, player.equipped.shield)
+  const ac = armorClass(player.stats.dex, player.equipped.armor, player.equipped.shield, getItem)
   const encumbered = weight > capacity
   const armorItems = player.inventory.flatMap(({ id }) => {
-    const item = equipmentById.get(id)
+    const item = getItem(id)
     return item?.armor_class ? [item] : []
   })
 
@@ -67,6 +71,7 @@ export function CharacterSheet({ character }: { character: Character }) {
           <h2><Heart size={18} /> Health &amp; Death Saves</h2>
           <div className="field-grid health-fields">{(['current', 'max', 'temp'] as const).map((key) => <NumberField key={key} label={{ current: 'Current HP', max: 'Max HP', temp: 'Temp HP' }[key]} value={player.hp[key]} set={(value) => updatePlayer(({ hp }) => ({ hp: { ...hp, [key]: value } }))} />)}</div>
           <div className="field-grid">{(['successes', 'failures'] as const).map((key) => <NumberField key={key} label={key === 'successes' ? 'Death save successes' : 'Death save failures'} max={3} value={player.deathSaves[key]} set={(value) => updatePlayer(({ deathSaves }) => ({ deathSaves: { ...deathSaves, [key]: value } }))} />)}</div>
+          {player.conditions.length > 0 && <p className="muted fine-print">Conditions: {conditions.filter(({ index }) => player.conditions.includes(index)).map(({ name }) => name).join(', ')}</p>}
         </section>
         <section className="panel section">
           <h2><Shield size={18} /> Equipped Armor</h2>
@@ -114,13 +119,14 @@ export function CharacterSheet({ character }: { character: Character }) {
         <div className="section-header"><h2>Equipment <span className="count">{player.inventory.length}</span></h2><button className="btn" onClick={() => navigate('compendium')}><BookOpen size={16} /> Browse compendium</button></div>
         {!player.inventory.length && <div className="small-empty"><Backpack size={23} /><strong>Your inventory is empty</strong><p>Add items directly from the SRD Compendium.</p></div>}
         {player.inventory.map(({ id, quantity }) => {
-          const item = equipmentById.get(id)
+          const item = getItem(id)
           if (!item) return null
           const pounds = itemWeight(item)
           return <div className="inventory-row" key={id}>
             <details><summary><strong>{item.name}</strong><span>{categoryOf(item)}</span></summary><EquipmentDetails item={item} /></details>
-            <div className="inventory-actions"><span className="unit-weight">{pounds === undefined ? '—' : `${pounds * quantity} lbs`}</span>
+            <div className="inventory-actions"><span className="unit-weight">{pounds === undefined ? '—' : `${Math.round(pounds * 100) * quantity / 100} lbs`}</span>
               {item.contents && <button className="btn" onClick={() => unpack(id, true)}><PackageOpen size={16} /> Unpack</button>}
+              <button className="btn" aria-label={`Sell ${item.name}`} onClick={() => setSelling(item)}>Sell</button>
               <div className="stepper"><button className="icon-btn" aria-label={`Remove one ${item.name}`} onClick={() => changeQuantity(id, quantity - 1)}><Minus size={15} /></button><span aria-label="Quantity">{quantity}</span><button className="icon-btn" aria-label={`Add one ${item.name}`} onClick={() => changeQuantity(id, quantity + 1)}><Plus size={15} /></button></div>
             </div>
           </div>
@@ -132,7 +138,7 @@ export function CharacterSheet({ character }: { character: Character }) {
       <div className="section-header"><h2>Spellbook <span className="count">{player.spellbook.length}</span></h2><button className="btn" onClick={() => navigate('compendium')}><BookOpen size={16} /> Browse compendium</button></div>
       {!player.spellbook.length && <div className="small-empty"><Sparkles size={23} /><strong>Your spellbook is empty</strong><p>Find a spell in the SRD Compendium to add it.</p></div>}
       {player.spellbook.map((id) => {
-        const spell = spellById.get(id)
+        const spell = catalogSpell(customSpells, id)
         if (!spell) return null
         return <div className="inventory-row" key={id}><details><summary><strong>{spell.name}</strong><span>{spell.level ? `Level ${spell.level}` : 'Cantrip'} · {spell.school.name}</span></summary><div className="details"><p>{spell.casting_time} · {spell.range} · {spell.duration}</p>{spell.desc.map((text, index) => <p key={index}>{text}</p>)}</div></details><button className="icon-btn" aria-label={`Remove ${spell.name}`} onClick={() => toggleSpell(id)}><Trash2 size={16} /></button></div>
       })}
@@ -149,5 +155,6 @@ export function CharacterSheet({ character }: { character: Character }) {
       <p>This permanently deletes the character sheet, inventory, spellbook, and DM notes from this device.</p>
       <div className="dialog-actions"><button autoFocus className="btn" onClick={() => deleteDialog.current?.close()}>Cancel</button><button className="btn destructive" onClick={() => { deleteDialog.current?.close(); deleteCharacter(character.id) }}>Delete character</button></div>
     </dialog>
+    {selling && <SellItem item={selling} close={() => setSelling(undefined)} />}
   </>
 }

@@ -1,0 +1,172 @@
+import { z } from 'zod'
+import { coinAmount, customItemSchema, customSpellSchema, longText, recordId, text, unique, type CustomItem, type CustomSpell } from './custom'
+import { db, type Character } from './db'
+import { abilities, denominations, skills } from './rules'
+import { merchantSchema } from './shop'
+import { conditions, equipmentById, spellById } from './srd'
+
+const distinctIds = (entries: { id: string }[]) => unique(entries.map(({ id }) => id))
+const itemsSchema = z.array(customItemSchema).refine(distinctIds, 'Duplicate custom item IDs.')
+const spellsSchema = z.array(customSpellSchema).refine(distinctIds, 'Duplicate custom spell IDs.')
+const content = { customItems: itemsSchema, customSpells: spellsSchema }
+const conditionIds = new Set(conditions.map(({ index }) => index))
+const playerSchema = z.object({
+  name: z.string().max(200), ancestry: z.string().max(200), className: z.string().max(200), level: z.int().min(1).max(20),
+  stats: z.record(z.enum(abilities), z.int().min(1).max(30)),
+  skills: z.partialRecord(z.enum(Object.keys(skills) as (keyof typeof skills)[]), z.boolean()),
+  saves: z.partialRecord(z.enum(abilities), z.boolean()),
+  hp: z.object({ current: coinAmount, max: coinAmount, temp: coinAmount }),
+  deathSaves: z.object({ successes: coinAmount.max(3), failures: coinAmount.max(3) }),
+  spellbook: z.array(recordId).refine(unique), currency: z.record(z.enum(denominations), coinAmount),
+  inventory: z.array(z.object({ id: recordId, quantity: z.int().min(1) })).refine(distinctIds),
+  equipped: z.object({ armor: recordId.nullable(), shield: recordId.nullable() }),
+  bio: z.string(), conditions: z.array(recordId.refine((id) => conditionIds.has(id))).refine(unique).default([]),
+})
+const characterSchema = z.object({ id: recordId, playerData: playerSchema })
+const storedCharacterSchema = characterSchema.extend({ dmNotes: z.object({ text: z.string() }) })
+const rollSchema = z.object({
+  id: z.int().positive(), formula: text, mode: z.enum(['normal', 'advantage', 'disadvantage']),
+  rolls: z.array(z.array(z.int().positive()).min(1).max(100)).min(1).max(2),
+  kept: z.int().min(0).max(1), bonus: z.int(), total: z.int(), timestamp: coinAmount,
+}).refine((roll) => roll.kept < roll.rolls.length)
+const preferenceSchema = z.object({ key: recordId, value: z.string().nullable() })
+const backupSchema = z.object({
+  ...content, characters: z.array(storedCharacterSchema).refine(distinctIds), shops: z.array(merchantSchema).refine(distinctIds),
+  rolls: z.array(rollSchema).refine((rolls) => unique(rolls.map(({ id }) => id))),
+  preferences: z.array(preferenceSchema).refine((preferences) => unique(preferences.map(({ key }) => key))),
+})
+const envelope = { format: z.literal('ember-ledger'), version: z.literal(1) }
+const requestSchema = z.object({
+  characterId: recordId, characterName: z.string().max(200), note: longText,
+  entries: z.array(z.object({ kind: z.enum(['item', 'spell']), id: recordId, name: text, quantity: z.int().min(1) })).min(1),
+})
+const packetSchema = z.discriminatedUnion('kind', [
+  z.object({ ...envelope, kind: z.literal('backup'), data: backupSchema }),
+  z.object({ ...envelope, kind: z.literal('character'), data: z.object({ ...content, character: characterSchema }) }),
+  z.object({ ...envelope, kind: z.literal('content'), data: z.object(content) }),
+  z.object({ ...envelope, kind: z.literal('shop'), data: z.object({ customItems: itemsSchema, shop: merchantSchema }) }),
+  z.object({ ...envelope, kind: z.literal('request'), data: requestSchema }),
+])
+
+export type Packet = z.infer<typeof packetSchema>
+export type PacketKind = Packet['kind']
+export type PlayerPacket = z.infer<typeof characterSchema>
+export type PlayerRequest = z.infer<typeof requestSchema>
+type Backup = z.infer<typeof backupSchema>
+type Shop = z.infer<typeof merchantSchema>
+
+export function readPacket(input: unknown): Packet {
+  if (typeof input === 'object' && input !== null && 'id' in input && 'playerData' in input && !('format' in input)) {
+    input = { format: 'ember-ledger', version: 1, kind: 'character', data: { character: input, customItems: [], customSpells: [] } }
+  }
+  const parsed = packetSchema.safeParse(input)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    throw new Error(`Invalid Ember Ledger JSON (${issue.path.join('.') || 'file'}): ${issue.message}`)
+  }
+  return parsed.data
+}
+
+export function mergePlayerCharacter(incoming: PlayerPacket, local?: Character): Character {
+  return local
+    ? { ...local, playerData: incoming.playerData }
+    : { id: incoming.id, playerData: incoming.playerData, dmNotes: { text: '' } }
+}
+
+function normalized(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalized)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, entry]) => [key, normalized(entry)]))
+  return value
+}
+
+export function playerDiff(incoming: PlayerPacket, local?: Character) {
+  return Object.entries(incoming.playerData).flatMap(([key, after]) => {
+    const before = local?.playerData[key as keyof Character['playerData']]
+    return JSON.stringify(normalized(before)) === JSON.stringify(normalized(after)) ? [] : [{ key, before, after }]
+  })
+}
+
+const tables = () => [db.characters, db.customItems, db.customSpells, db.shops, db.rolls, db.preferences]
+
+export async function exportBackup(): Promise<Packet> {
+  const data = await db.transaction('r', tables(), async () => {
+    const [characters, customItems, customSpells, shops, rolls, preferences] = await Promise.all([
+      db.characters.toArray(), db.customItems.toArray(), db.customSpells.toArray(), db.shops.toArray(), db.rolls.toArray(), db.preferences.toArray(),
+    ])
+    return { characters, customItems, customSpells, shops, rolls: rolls.map((roll) => ({ ...roll, id: roll.id! })), preferences }
+  })
+  return { format: 'ember-ledger', version: 1, kind: 'backup', data }
+}
+
+export function exportCharacter(character: Character, customItems: CustomItem[], customSpells: CustomSpell[]): Packet {
+  const { id, playerData } = character
+  return { format: 'ember-ledger', version: 1, kind: 'character', data: {
+    character: { id, playerData },
+    customItems: customItems.filter((entry) => playerData.inventory.some((item) => item.id === entry.id)),
+    customSpells: customSpells.filter((entry) => playerData.spellbook.includes(entry.id)),
+  } }
+}
+
+export function exportShop(shop: Shop, customItems: CustomItem[]): Packet {
+  const ids = new Set([...shop.items, ...shop.taggedQuantities].map(({ id }) => id))
+  return { format: 'ember-ledger', version: 1, kind: 'shop', data: {
+    shop, customItems: customItems.filter(({ id, tags }) => ids.has(id) || tags.some((tag) => shop.tags.includes(tag))),
+  } }
+}
+
+function assertReferences(characters: PlayerPacket[], shops: Shop[], customItems: CustomItem[], customSpells: CustomSpell[]) {
+  const items = new Set(customItems.map(({ id }) => id))
+  const spells = new Set(customSpells.map(({ id }) => id))
+  for (const { playerData } of characters) {
+    for (const { id } of playerData.inventory) if (!equipmentById.has(id) && !items.has(id)) throw new Error(`Missing inventory item: ${id}`)
+    for (const id of playerData.spellbook) if (!spellById.has(id) && !spells.has(id)) throw new Error(`Missing spellbook spell: ${id}`)
+    for (const id of Object.values(playerData.equipped)) {
+      if (id !== null && !playerData.inventory.some((item) => item.id === id)) throw new Error(`Equipped item is not in inventory: ${id}`)
+    }
+  }
+  for (const shop of shops) {
+    for (const { id } of [...shop.items, ...shop.taggedQuantities]) {
+      if (!equipmentById.has(id) && !items.has(id)) throw new Error(`Missing shop stock item: ${id}`)
+    }
+  }
+}
+
+async function restore(data: Backup) {
+  assertReferences(data.characters, data.shops, data.customItems, data.customSpells)
+  await Promise.all(tables().map((table) => table.clear()))
+  await Promise.all([
+    db.characters.bulkAdd(data.characters), db.customItems.bulkAdd(data.customItems), db.customSpells.bulkAdd(data.customSpells),
+    db.shops.bulkAdd(data.shops), db.rolls.bulkAdd(data.rolls), db.preferences.bulkAdd(data.preferences),
+  ])
+}
+
+export async function applyPacket(packet: Exclude<Packet, { kind: 'request' }>, targetId?: string) {
+  await db.transaction('rw', tables(), async () => {
+    if (packet.kind === 'backup') { await restore(packet.data); return }
+    if (packet.kind === 'content') {
+      await db.customItems.bulkPut(packet.data.customItems)
+      await db.customSpells.bulkPut(packet.data.customSpells)
+      return
+    }
+    const existingItems = await db.customItems.toArray()
+    const addItems = packet.data.customItems.filter((entry) => !existingItems.some(({ id }) => id === entry.id))
+    if (packet.kind === 'shop') {
+      assertReferences([], [packet.data.shop], [...existingItems, ...addItems], [])
+      await db.customItems.bulkAdd(addItems)
+      await db.shops.put(packet.data.shop)
+      return
+    }
+    const { character, customSpells } = packet.data
+    const matched = await db.characters.get(character.id)
+    const local = matched ?? (targetId ? await db.characters.get(targetId) : undefined)
+    if (targetId && !local) throw new Error('The selected local character no longer exists.')
+    const existingSpells = await db.customSpells.toArray()
+    const addSpells = customSpells.filter((entry) => !existingSpells.some(({ id }) => id === entry.id))
+    assertReferences([character], [], [...existingItems, ...addItems], [...existingSpells, ...addSpells])
+    const next = mergePlayerCharacter(character, local)
+    await db.customItems.bulkAdd(addItems)
+    await db.customSpells.bulkAdd(addSpells)
+    await db.characters.put(next)
+    await db.preferences.put({ key: 'activeCharacter', value: next.id })
+  })
+}

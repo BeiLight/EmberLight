@@ -1,6 +1,8 @@
 import Dexie, { type Table } from 'dexie'
 import { emptyCurrency, type Ability, type Currency, type InventoryEntry, type Skill } from './rules'
 import type { Roll } from './dice'
+import type { CustomItem, CustomSpell } from './custom'
+import type { Merchant } from './shop'
 
 export type PlayerData = {
   name: string
@@ -17,6 +19,7 @@ export type PlayerData = {
   inventory: InventoryEntry[]
   equipped: { armor: string | null; shield: string | null }
   bio: string
+  conditions: string[]
 }
 
 export type Character = {
@@ -33,7 +36,7 @@ export function newCharacter(name: string): Character {
       stats: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
       skills: {}, saves: {}, hp: { current: 10, max: 10, temp: 0 },
       deathSaves: { successes: 0, failures: 0 }, spellbook: [],
-      currency: { ...emptyCurrency }, inventory: [], equipped: { armor: null, shield: null }, bio: '',
+      currency: { ...emptyCurrency }, inventory: [], equipped: { armor: null, shield: null }, bio: '', conditions: [],
     },
     dmNotes: { text: '' },
   }
@@ -43,10 +46,18 @@ class LedgerDB extends Dexie {
   characters!: Table<Character, string>
   rolls!: Table<Roll & { id?: number }, number>
   preferences!: Table<{ key: string; value: string | null }, string>
+  customItems!: Table<CustomItem, string>
+  customSpells!: Table<CustomSpell, string>
+  shops!: Table<Merchant, string>
 
   constructor() {
     super('ember-ledger')
     this.version(1).stores({ characters: 'id', rolls: '++id', preferences: 'key' })
+    this.version(2).stores({ customItems: 'id', customSpells: 'id', shops: 'id' }).upgrade((transaction) =>
+      transaction.table<Character>('characters').toCollection().modify((character) => {
+        character.playerData.conditions ??= []
+      }),
+    )
   }
 }
 

@@ -22,7 +22,10 @@ export function EquipmentDetails({ item }: { item: Equipment }) {
       {item.capacity && <div><dt>Capacity</dt><dd>{item.capacity}</dd></div>}
     </dl>
     {equipmentDescription(item).map((line, i) => <p key={i}>{line}</p>)}
-    {item.properties?.length ? <div className="detail-list"><h4>Weapon properties</h4>{item.properties.map((ref) => <p key={ref.index}><strong>{ref.name}:</strong> {weaponProperties.get(ref.index)}</p>)}</div> : item.weapon_category ? <p><strong>Weapon properties:</strong> None</p> : null}
+    {item.properties?.length ? <div className="detail-list"><h4>Weapon properties</h4>{item.properties.map((ref) => {
+      const description = weaponProperties.get(ref.index)
+      return <p key={ref.index}><strong>{ref.name}{description ? ':' : ''}</strong> {description}</p>
+    })}</div> : item.weapon_category ? <p><strong>Weapon properties:</strong> None</p> : null}
     {item.special?.map((line, i) => <p key={i}>{line}</p>)}
     {item.contents && <div className="detail-list"><h4>Pack contents</h4><ul className="pack-list">{item.contents.map(({ item: ref, quantity }) => <li key={ref.index}>{quantity} × {ref.name}</li>)}</ul></div>}
   </div>

@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, Check, ChevronRight, Dices, PanelLeftClose, PanelLeftOpen, Plus, ScrollText, Shield, Swords } from 'lucide-react'
+import { Archive, BookOpen, Check, ChevronRight, Dices, FlaskConical, PanelLeftClose, PanelLeftOpen, Plus, ScrollText, Shield, Store, Swords } from 'lucide-react'
 import { CharacterSheet } from './components/CharacterSheet'
 import { Compendium } from './components/Compendium'
 import { DiceDrawer } from './components/DiceDrawer'
-import { useLedger } from './store'
+import { Creator } from './components/Creator'
+import { Shops } from './components/Shops'
+import { Transfer } from './components/Transfer'
+import { useLedger, type Screen } from './store'
+
+const workspace = {
+  character: { label: 'Character Sheet', Icon: ScrollText },
+  compendium: { label: 'SRD Compendium', Icon: BookOpen },
+  shops: { label: 'Shops', Icon: Store },
+  creator: { label: 'Custom Creator', Icon: FlaskConical },
+  transfer: { label: 'JSON Manager', Icon: Archive },
+}
 
 export function App() {
   const { ready, error, activeId, characters, collapsed, screen, diceOpen, createCharacter, selectCharacter, navigate, toggleSidebar, toggleDice } = useLedger()
@@ -30,8 +41,10 @@ export function App() {
       </div>
       <div className="side-group">
         <div className="side-heading side-label">WORKSPACE</div>
-        <button className={`nav-item ${screen === 'character' ? 'current' : ''}`} aria-label="Character Sheet" aria-current={screen === 'character' ? 'page' : undefined} onClick={() => navigate('character')}><ScrollText size={18} /><span className="side-label">Character Sheet</span></button>
-        <button className={`nav-item ${screen === 'compendium' ? 'current' : ''}`} aria-label="SRD Compendium" aria-current={screen === 'compendium' ? 'page' : undefined} onClick={() => navigate('compendium')}><BookOpen size={18} /><span className="side-label">SRD Compendium</span></button>
+        {(Object.keys(workspace) as Screen[]).map((id) => {
+          const { Icon, label } = workspace[id]
+          return <button key={id} className={`nav-item ${screen === id ? 'current' : ''}`} aria-label={label} aria-current={screen === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={18} /><span className="side-label">{label}</span></button>
+        })}
       </div>
       <div className="side-group roster">
         <div className="side-heading side-label">CHARACTERS</div>
@@ -48,13 +61,16 @@ export function App() {
 
     <main>
       <div className="topbar">
-        <div className="crumb"><span>Workspace</span><ChevronRight size={13} /><strong>{screen === 'character' ? 'Character Sheet' : 'SRD Compendium'}</strong></div>
+        <div className="crumb"><span>Workspace</span><ChevronRight size={13} /><strong>{workspace[screen].label}</strong></div>
         <span className="edition">SRD 5.1 · 2014 RULES</span>
       </div>
       {error && <div role="alert" className="error-banner">{error}</div>}
       <div className="content">
         {!ready ? !error && <p role="status">Opening local ledger…</p>
           : screen === 'compendium' ? <Compendium active={active} />
+          : screen === 'shops' ? <Shops active={active} />
+          : screen === 'creator' ? <Creator />
+          : screen === 'transfer' ? <Transfer />
           : active ? <CharacterSheet key={active.id} character={active} />
           : <section className="empty-home">
               <div className="empty-art"><Swords size={42} strokeWidth={1.4} /></div>

@@ -37,9 +37,9 @@ export function carryWeight(items: { weight: number; quantity: number }[], curre
   return (gearHundredths + coinHundredths) / 100
 }
 
-export function inventoryWeight(inventory: InventoryEntry[], currency: Currency) {
+export function inventoryWeight(inventory: InventoryEntry[], currency: Currency, getItem = equipmentById.get.bind(equipmentById)) {
   return carryWeight(inventory.map(({ id, quantity }) => {
-    const item = equipmentById.get(id)
+    const item = getItem(id)
     return { weight: item ? itemWeight(item) ?? 0 : 0, quantity }
   }), currency)
 }
@@ -48,10 +48,10 @@ export function carryingCapacity(strength: number) {
   return strength * 15
 }
 
-export function armorClass(dexterity: number, armorId: string | null, shieldId: string | null) {
+export function armorClass(dexterity: number, armorId: string | null, shieldId: string | null, getItem = equipmentById.get.bind(equipmentById)) {
   const dex = modifier(dexterity)
-  const armor = armorId ? equipmentById.get(armorId)?.armor_class : undefined
-  const shield = shieldId ? equipmentById.get(shieldId)?.armor_class?.base ?? 0 : 0
+  const armor = armorId ? getItem(armorId)?.armor_class : undefined
+  const shield = shieldId ? getItem(shieldId)?.armor_class?.base ?? 0 : 0
   if (!armor) return 10 + dex + shield
   const bonus = armor.dex_bonus ? Math.min(dex, armor.max_bonus ?? Infinity) : 0
   return armor.base + bonus + shield

@@ -5,8 +5,12 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   build: {
-    // The full SRD is bundled in JavaScript for synchronous offline search.
     chunkSizeWarningLimit: 2000,
+    rollupOptions: {
+      output: {
+        manualChunks: (id) => id.includes('/src/data/') ? 'srd-data' : undefined,
+      },
+    },
   },
   plugins: [
     react(),

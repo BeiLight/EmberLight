@@ -41,7 +41,7 @@ export const equipmentCategories = categoriesJson
 export const weaponProperties = new Map(propertiesJson.map((property) => [property.index, property.desc.join(' ')]))
 export const equipmentById = new Map(equipment.map((item) => [item.index, item]))
 export const spellById = new Map(spells.map((spell) => [spell.index, spell]))
-export const categories = ['Weapon', 'Armor', 'Adventuring Gear', 'Tools', 'Mount/Gear', 'Pack']
+export const categories = ['Weapon', 'Armor', 'Adventuring Gear', 'Tools', 'Mount/Gear', 'Pack'] as const
 
 export function categoryOf(item: Equipment) {
   if (item.contents) return 'Pack'

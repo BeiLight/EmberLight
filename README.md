@@ -44,6 +44,25 @@ and spells can be added to the active character. The **Dice Roller** accepts
 formulas such as `2d6+4`; advantage/disadvantage rolls the whole formula twice
 and keeps the higher/lower roll. Its history is also device-local.
 
+## Run a shop or share data
+
+Use **Custom Creator** to create items and spells for the compendium. Only
+custom items with a valid tag such as `shop:general` appear in any shop.
+**Shops** opens the General Store. Create a named merchant to choose explicit
+stock, include matching tagged goods, and apply a price adjustment. Adjusted
+prices are rounded to the nearest whole coin in the original denomination.
+Purchases never exchange coins. A DM override grants a blocked purchase
+without an automatic deduction and opens an editor for manual changes.
+Sell one item at a time from Inventory, starting at half its base price
+(rounded down).
+
+**JSON Manager** exchanges files without a network connection. A full backup
+includes private DM notes and replaces the entire ledger on restore. Character
+packets omit DM notes; an ID match updates player data only. For an unmatched
+ID, review the diff and choose a new character or an existing local character.
+Custom content packs and shop presets import independently. A Player Request
+lists selected items or spells for DM review and never changes a character.
+
 ## Verification
 
 Run `npm test` for Vitest. To repeat the standalone browser check, start
@@ -51,6 +70,8 @@ Run `npm test` for Vitest. To repeat the standalone browser check, start
 and `npm run verify:browser`. Alternatively, set `CHROME_PATH` to an existing
 Chromium or Chrome executable. Screenshots go to the ignored `verification/`
 directory.
+Run `npm run verify:phase2` against the same preview to check the migration,
+shops, custom content, and JSON round trips.
 
 ## SRD attribution
 
