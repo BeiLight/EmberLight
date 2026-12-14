@@ -3,6 +3,7 @@ import { Settings2 } from 'lucide-react'
 import { animationPresets, validPin, type Role, type Settings as LocalSettings } from '../role'
 import { useLedger } from '../store'
 import { Field, Modal, valueOf } from './PhaseTwoFields'
+import { InstallApp } from './PwaControls'
 
 const roleTitle = { player: 'Player Mode', dm: 'DM Mode' }
 
@@ -58,6 +59,7 @@ export function Settings() {
         </select></label>
       </section>
       <section className="panel section phase-form"><h2>Data Management</h2><p className="muted">{role === 'dm' ? 'Export or restore a full database backup.' : 'Exchange player-safe files. Full backups require DM Mode.'}</p><div><button className="btn" onClick={() => navigate('transfer')}>{role === 'dm' ? 'Full Backup Export/Import' : 'Open JSON Manager'}</button></div></section>
+      <section className="panel section phase-form"><h2>Install on this device</h2><div><InstallApp settings /></div></section>
     </div>
     {pinAction && role === 'dm' && <Modal title={pinAction === 'clear' ? 'Clear DM PIN' : settings.pinHash ? 'Change DM PIN' : 'Set DM PIN'} close={() => setPinAction(undefined)}>
       <form className="phase-form" onSubmit={(event) => void submit(event)}>

@@ -152,6 +152,6 @@ export function Compendium({ active }: { active?: VisibleCharacter }) {
         </>}
       </section>
     </div>
-    <footer className="srd-footer">Includes material from the Systems Reference Document 5.1 by Wizards of the Coast LLC, licensed under CC BY 4.0. <a href="/srd-attribution.txt" target="_blank" rel="noreferrer">Attribution</a></footer>
+    <footer className="srd-footer">Includes material from the Systems Reference Document 5.1 by Wizards of the Coast LLC, licensed under CC BY 4.0. <a href={`${import.meta.env.BASE_URL}srd-attribution.txt`} target="_blank" rel="noreferrer">Attribution</a></footer>
   </>
 }

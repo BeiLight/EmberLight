@@ -12,6 +12,7 @@ import { MonsterBlock } from './components/MonsterBlock'
 import { Notebook } from './components/Notebook'
 import { InitiativeView } from './components/InitiativeView'
 import { RoleSwitcher, Settings, UnlockDm } from './components/Settings'
+import { InstallApp, UpdateBanner } from './components/PwaControls'
 import type { MonsterRef } from './combat'
 import { allowedScreen, publicInitiative, visibleCharacter } from './role'
 import { conditions } from './srd'
@@ -95,7 +96,7 @@ export function App() {
   return <div className={`layout ${collapsed ? 'collapsed' : ''}`}>
     <aside className="sidebar" aria-label="Sidebar">
       <div className="brand">
-        <img src="/icon.svg" alt="" width="40" height="40" />
+        <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" width="40" height="40" />
         <div className="side-label"><strong>Ember Ledger</strong><span>5E COMPANION</span></div>
       </div>
       <div className="side-group">
@@ -123,9 +124,11 @@ export function App() {
         <div className="crumb"><span>Workspace</span><ChevronRight size={13} /><strong>{workspace[screen].label}</strong></div>
         <div className="topbar-tools"><span className="edition">SRD 5.1 · 2014 RULES</span>
           <RoleSwitcher />
+          <InstallApp />
           <button className="btn split-toggle" aria-pressed={splitActive} disabled={!wide || !ready} onClick={() => setSplit(!split)} title={wide ? 'Toggle side-by-side workspace' : 'Available at 1280px and wider'}><Columns2 size={16} /> DM Split-View</button>
         </div>
       </div>
+      <UpdateBanner />
       {error && <div role="alert" className="error-banner">{error}</div>}
       <div className="content" key={role}>
         {!ready ? !error && <p role="status">Opening local ledger…</p> : splitActive ? <div className="dm-split">

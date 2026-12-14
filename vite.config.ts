@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   build: {
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
@@ -15,8 +16,16 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    {
+      name: 'pages-fallback',
+      enforce: 'post',
+      generateBundle(_, bundle) {
+        const index = bundle['index.html']
+        if (index?.type === 'asset') this.emitFile({ type: 'asset', fileName: '404.html', source: index.source })
+      },
+    },
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Ember Ledger — 5e Companion',
@@ -31,6 +40,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,txt}'],
       },
     }),

@@ -64,6 +64,7 @@ main { min-height: 100vh; margin-left: var(--side); }
 .edition { color: var(--subtle); font-size: 10px; letter-spacing: .12em; font-weight: 750; }
 .content { max-width: 1460px; margin: auto; padding: 29px 34px 102px; }
 .error-banner { padding: 10px 34px; color: var(--danger); background: #39252b; }
+.update-banner { display: flex; align-items: center; gap: 12px; padding: 10px 34px; background: var(--accent-bg); }
 .empty-home { min-height: 560px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border: 1px solid var(--line); border-radius: 16px; gap: 17px; padding: 30px; background: radial-gradient(ellipse at 50% 15%, #30272e 0%, transparent 59%), var(--panel); }
 .empty-home > p:not(.eyebrow) { max-width: 435px; color: var(--muted); line-height: 1.65; }
 .empty-home .btn { margin-top: 5px; }

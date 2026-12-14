@@ -3,7 +3,18 @@
 A local-first, single-user D&D 5e companion for desktop browsers. All data
 lives in IndexedDB on this device. There is no account, backend, or sync.
 
-## Run or install
+## Install & Use (No Coding Required)
+
+1. Open [Ember Ledger](https://beilight.github.io/EmberLight/) in Chrome or Edge.
+2. Click **Install App** (or the install icon in the address bar) and confirm.
+3. Right-click the app icon on the Windows taskbar and select **Pin to taskbar**.
+
+After its first successful load, the app works offline. Your data is stored
+locally in IndexedDB, not synced across browser profiles, devices, or URLs.
+Use **Full Backup JSON Export** in the app’s DM Mode before clearing browser
+site data.
+
+## Local Development
 
 Requires Node.js 20.19+ on the Node 20 line, or Node.js 22.12+.
 
@@ -19,17 +30,10 @@ npm run build
 npm run preview
 ```
 
-1. On Windows, open the preview URL (normally http://localhost:4173) in
-   Chrome or Edge and let the first load finish online.
-2. In Chrome, choose **⋮ → Cast, save, and share → Install page as app**.
-   In Edge, choose **⋯ → Apps → Install this site as an app**. You can also
-   use the install icon in the address bar. Confirm **Install**.
-3. In the installed app, right-click its Windows taskbar icon and choose
-   **Pin to taskbar**. The app works offline after its first successful load.
-
-For hosting, use HTTPS
-(localhost is also supported). Keep the same browser profile and origin: data
-is not shared across profiles or ports, and clearing site data removes it.
+The default preview is at http://localhost:4173/. For GitHub Pages, set
+**Settings → Pages → Source: GitHub Actions** once in the repository. The
+deployment workflow builds and publishes the repository subpath on pushes to
+`main` or when started manually from the Actions tab.
 
 ## Use
 
@@ -122,6 +126,11 @@ Run `npm run verify:phase4` to check the role switch, PIN, sheet, rests,
 SRD edits, World Pack, and settings.
 Run `npm run verify:phase4b` for default Player startup, separate notebooks,
 handouts, coin transactions, and preset loading.
+
+To check GitHub Pages paths locally, run
+`VITE_BASE_PATH=/ember-ledger/ npm run build`, then
+`node scripts/verify-pages.mjs`. This serves the subpath build and saves
+install and update screenshots to `verification/pages/`.
 
 ## SRD attribution
 
