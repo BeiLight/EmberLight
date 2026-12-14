@@ -1,0 +1,133 @@
+import { useState } from 'react'
+import Fuse from 'fuse.js'
+import { Backpack, BookOpen, ChevronRight, HeartPulse, PackageOpen, Plus, Search, Shield, Sparkles, Swords } from 'lucide-react'
+import type { Character } from '../db'
+import { categories, categoryOf, conditions, equipment, equipmentDescription, monsters, spells } from '../srd'
+import { useLedger } from '../store'
+import { EquipmentDetails } from './EquipmentDetails'
+import { signed, modifier } from '../rules'
+
+const groups = [
+  { id: 'equipment', label: 'Equipment', Icon: Backpack },
+  { id: 'spells', label: 'Spells', Icon: Sparkles },
+  { id: 'monsters', label: 'Monsters', Icon: Swords },
+  { id: 'conditions', label: 'Conditions', Icon: HeartPulse },
+] as const
+type Group = typeof groups[number]['id']
+type Entry =
+  | { kind: 'equipment'; item: typeof equipment[number] }
+  | { kind: 'spells'; item: typeof spells[number] }
+  | { kind: 'monsters'; item: typeof monsters[number] }
+  | { kind: 'conditions'; item: typeof conditions[number] }
+
+function crLabel(cr: number) {
+  return ({ 0.125: '1/8', 0.25: '1/4', 0.5: '1/2' } as Record<number, string>)[cr] ?? String(cr)
+}
+
+const listings = {
+  equipment: equipment.map((item) => ({ kind: 'equipment', item, filter: categoryOf(item), description: equipmentDescription(item).join(' ') }) as const),
+  spells: spells.map((item) => ({ kind: 'spells', item, filter: String(item.level), description: item.desc.join(' ') }) as const),
+  monsters: monsters.map((item) => ({ kind: 'monsters', item, filter: String(item.challenge_rating), description: `${item.type} ${item.size}` }) as const),
+  conditions: conditions.map((item) => ({ kind: 'conditions', item, filter: item.index, description: item.desc.join(' ') }) as const),
+}
+type Listing = typeof listings[Group][number]
+
+const indexes = Object.fromEntries(groups.map(({ id }) => [id, new Fuse<Listing>(listings[id], {
+  keys: [{ name: 'item.name', weight: 0.85 }, { name: 'description', weight: 0.15 }],
+  threshold: 0.33, ignoreLocation: true,
+})])) as Record<Group, Fuse<Listing>>
+
+const options: Record<Group, [string, string][]> = {
+  equipment: categories.map((name) => [name, name]),
+  spells: Array.from({ length: 10 }, (_, n) => [String(n), n ? `Level ${n}` : 'Cantrips']),
+  monsters: [...new Set(monsters.map(({ challenge_rating }) => challenge_rating))].sort((a, b) => a - b).map((cr) => [String(cr), `CR ${crLabel(cr)}`]),
+  conditions: conditions.map(({ index, name }) => [index, name]),
+}
+const filterNames: Record<Group, string> = { equipment: 'Category', spells: 'Spell level', monsters: 'Challenge rating', conditions: 'Condition' }
+
+function subtitle(entry: Entry) {
+  switch (entry.kind) {
+    case 'equipment': return categoryOf(entry.item)
+    case 'spells': return `${entry.item.level ? `Level ${entry.item.level}` : 'Cantrip'} · ${entry.item.school.name}`
+    case 'monsters': return `CR ${crLabel(entry.item.challenge_rating)} · ${entry.item.type}`
+    case 'conditions': return 'Condition'
+  }
+}
+
+function Info({ data }: { data: Record<string, string | number> }) {
+  return <dl className="details-stats">{Object.entries(data).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+}
+
+function EntryDetails({ entry }: { entry: Entry }) {
+  if (entry.kind === 'equipment') return <EquipmentDetails item={entry.item} />
+  if (entry.kind === 'conditions') return <div className="details">{entry.item.desc.map((text, i) => <p key={i}>{text}</p>)}</div>
+  if (entry.kind === 'spells') {
+    const { item } = entry
+    return <div className="details">
+      <Info data={{ 'Casting time': item.casting_time, Range: item.range, Components: item.components.join(', '), Duration: item.duration, Concentration: item.concentration ? 'Yes' : 'No', Ritual: item.ritual ? 'Yes' : 'No', Classes: item.classes.map(({ name }) => name).join(', ') }} />
+      {item.material && <p><strong>Materials:</strong> {item.material}</p>}
+      {item.desc.map((text, i) => <p key={i}>{text}</p>)}
+      {!!item.higher_level?.length && <div className="detail-list"><h4>At higher levels</h4>{item.higher_level.map((text, i) => <p key={i}>{text}</p>)}</div>}
+    </div>
+  }
+  const { item } = entry
+  return <div className="details">
+    <Info data={{ Size: item.size, Alignment: item.alignment, 'Armor Class': item.armor_class.map(({ value, type }) => `${value} (${type})`).join(', '), 'Hit points': `${item.hit_points} (${item.hit_points_roll})`, Speed: Object.entries(item.speed).map(([type, speed]) => `${type} ${speed}`).join(', '), XP: item.xp, Languages: item.languages || 'None' }} />
+    <Info data={Object.fromEntries((['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const).map((key) => [key.slice(0, 3).toUpperCase(), `${item[key]} (${signed(modifier(item[key]))})`]))} />
+    <Info data={Object.fromEntries(Object.entries({
+      Senses: Object.entries(item.senses).map(([sense, value]) => `${sense.replaceAll('_', ' ')} ${value}`).join(', '),
+      Proficiencies: item.proficiencies.map(({ proficiency, value }) => `${proficiency.name} ${signed(value)}`).join(', '),
+      'Damage vulnerabilities': item.damage_vulnerabilities.join(', '), 'Damage resistances': item.damage_resistances.join(', '),
+      'Damage immunities': item.damage_immunities.join(', '), 'Condition immunities': item.condition_immunities.map(({ name }) => name).join(', '),
+    }).filter(([, value]) => value))} />
+    {([
+      ['Traits', item.special_abilities], ['Actions', item.actions],
+      ['Reactions', item.reactions], ['Legendary actions', item.legendary_actions],
+    ] as const).map(([label, entries]) => !!entries?.length && <div className="detail-list" key={label}><h4>{label}</h4>{entries.map(({ name, desc }, index) => <p key={index}><strong>{name}.</strong> {desc}</p>)}</div>)}
+  </div>
+}
+
+export function Compendium({ active }: { active?: Character }) {
+  const { addItem, unpack, toggleSpell } = useLedger()
+  const [group, setGroup] = useState<Group>('equipment')
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('')
+  const [selectedId, setSelectedId] = useState('')
+  const [status, setStatus] = useState('')
+  const matches = (query.trim() ? indexes[group].search(query.trim()).map(({ item }) => item) : listings[group]).filter((item) => !filter || filter === item.filter)
+  const entry = matches.find(({ item }) => item.index === selectedId) ?? matches[0]
+  const spellAdded = entry?.kind === 'spells' && active?.playerData.spellbook.includes(entry.item.index)
+  const GroupIcon = groups.find(({ id }) => id === group)!.Icon
+
+  return <>
+    <header className="compendium-hero"><p className="eyebrow"><BookOpen size={15} /> THE REFERENCE ARCHIVE</p><h1>SRD Compendium</h1><p>Search the 5e open rules, from adventuring gear to monsters and spells.</p></header>
+    <nav className="tabs" aria-label="Compendium sections">{groups.map(({ id, label, Icon }) => <button key={id} aria-pressed={group === id} onClick={() => { setGroup(id); setQuery(''); setFilter(''); setSelectedId(''); setStatus('') }}><Icon size={17} />{label}<span className="count">{listings[id].length}</span></button>)}</nav>
+    <div className="compendium-tools">
+      <div className="search"><Search size={18} /><input type="search" aria-label="Search compendium" placeholder={`Search ${group}…`} value={query} onChange={(e) => { setQuery(e.target.value); setStatus('') }} /></div>
+      <label className="filter"><span>{filterNames[group]}</span><select aria-label={filterNames[group]} value={filter} onChange={(e) => { setFilter(e.target.value); setStatus('') }}><option value="">All</option>{options[group].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+    </div>
+    <div className="compendium-grid">
+      <section className="panel results" aria-label="Search results">
+        <div className="results-heading"><span>{matches.length} {matches.length === 1 ? 'entry' : 'entries'}</span><GroupIcon size={16} /></div>
+        <div className="results-list">{matches.map((result) => <button className="result" key={result.item.index} aria-pressed={entry?.item.index === result.item.index} onClick={() => { setSelectedId(result.item.index); setStatus('') }}><span><strong>{result.item.name}</strong><small>{subtitle(result)}</small></span><ChevronRight size={15} /></button>)}
+          {!matches.length && <p className="muted fine-print">No matches. Try another search or filter.</p>}
+        </div>
+      </section>
+      <section className="panel compendium-details" aria-label="Entry details">
+        {!entry ? <div className="small-empty"><BookOpen size={24} /><p>No entry to display.</p></div> : <>
+          <div className="entry-header"><div className="summary-icon"><GroupIcon size={21} /></div><div><p className="eyebrow">{subtitle(entry)}</p><h2>{entry.item.name}</h2></div></div>
+          <EntryDetails entry={entry} />
+          {(entry.kind === 'equipment' || entry.kind === 'spells') && <div className="entry-actions">
+            <p className="active-status"><Shield size={15} /> {active ? `Active character: ${active.playerData.name || 'Unnamed character'}` : 'Create a character to use these actions.'}</p>
+            <div className="action-row">{entry.kind === 'equipment' ? <>
+              <button className="btn primary" disabled={!active} onClick={() => { addItem(entry.item.index); setStatus(`Added ${entry.item.name} to inventory.`) }}><Plus size={17} /> Add to Character Inventory</button>
+              {entry.item.contents && <button className="btn" disabled={!active} onClick={() => { unpack(entry.item.index); setStatus(`Unpacked ${entry.item.name} into inventory.`) }}><PackageOpen size={17} /> Unpack</button>}
+            </> : <button className="btn primary" disabled={!active || spellAdded} onClick={() => { toggleSpell(entry.item.index); setStatus(`Added ${entry.item.name} to spellbook.`) }}><Plus size={17} />{spellAdded ? 'In Spellbook' : 'Add to Spellbook'}</button>}</div>
+            <div className="entry-status" role="status">{status}</div>
+          </div>}
+        </>}
+      </section>
+    </div>
+    <footer className="srd-footer">Includes material from the Systems Reference Document 5.1 by Wizards of the Coast LLC, licensed under CC BY 4.0. <a href="/srd-attribution.txt" target="_blank" rel="noreferrer">Attribution</a></footer>
+  </>
+}
