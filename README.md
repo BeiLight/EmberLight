@@ -1,7 +1,7 @@
 # Ember Ledger
 
-A single-user D&D 5e companion for desktop browsers. Characters and dice history
-live in IndexedDB on this device. There is no account, backend, or sync.
+A local-first, single-user D&D 5e companion for desktop browsers. All data
+lives in IndexedDB on this device. There is no account, backend, or sync.
 
 ## Run or install
 
@@ -19,12 +19,15 @@ npm run build
 npm run preview
 ```
 
-Open the preview URL (normally http://localhost:4173) in Chrome or Edge on
-Windows. Wait for the first load to finish online. Use the **Install** icon in
-the address bar or the browser menu (**Apps → Install this site as an app** in
-Edge; **Cast, save, and share → Install page as app** in Chrome). Pin the
-installed app from the Windows taskbar or Start menu. The installed app works
-offline after its first successful production load. For hosting, use HTTPS
+1. On Windows, open the preview URL (normally http://localhost:4173) in
+   Chrome or Edge and let the first load finish online.
+2. In Chrome, choose **⋮ → Cast, save, and share → Install page as app**.
+   In Edge, choose **⋯ → Apps → Install this site as an app**. You can also
+   use the install icon in the address bar. Confirm **Install**.
+3. In the installed app, right-click its Windows taskbar icon and choose
+   **Pin to taskbar**. The app works offline after its first successful load.
+
+For hosting, use HTTPS
 (localhost is also supported). Keep the same browser profile and origin: data
 is not shared across profiles or ports, and clearing site data removes it.
 
@@ -63,6 +66,20 @@ ID, review the diff and choose a new character or an existing local character.
 Custom content packs and shop presets import independently. A Player Request
 lists selected items or spells for DM review and never changes a character.
 
+## Run a session
+
+**Loot Tables** includes five editable starters. Roll once or in batches,
+send linked items, text finds, or denomination-specific coins to a character,
+or copy a result to a campaign session. Export a single table with its linked
+custom items in **JSON Manager**. Full backups also include campaigns, custom
+monsters, and the active encounter.
+
+**Combat Tracker** links player characters and tracks SRD or custom monsters,
+initiative, turns, HP, and timed conditions. Counters tick at the start of
+each round. **Campaign Notebook** organizes Markdown notes into sessions,
+NPCs, and locations. At viewport widths of 1280 px or more, **DM Split-View**
+lets you use any two views side by side.
+
 ## Verification
 
 Run `npm test` for Vitest. To repeat the standalone browser check, start
@@ -71,7 +88,8 @@ and `npm run verify:browser`. Alternatively, set `CHROME_PATH` to an existing
 Chromium or Chrome executable. Screenshots go to the ignored `verification/`
 directory.
 Run `npm run verify:phase2` against the same preview to check the migration,
-shops, custom content, and JSON round trips.
+shops, custom content, and JSON round trips. Run `npm run verify:phase3` to
+check loot, combat, the notebook, split-view, and updated backups.
 
 ## SRD attribution
 

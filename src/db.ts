@@ -3,6 +3,9 @@ import { emptyCurrency, type Ability, type Currency, type InventoryEntry, type S
 import type { Roll } from './dice'
 import type { CustomItem, CustomSpell } from './custom'
 import type { Merchant } from './shop'
+import type { Campaign } from './campaign'
+import type { CustomMonster, Encounter } from './combat'
+import { starterLootTables, type LootTable } from './loot'
 
 export type PlayerData = {
   name: string
@@ -49,6 +52,10 @@ class LedgerDB extends Dexie {
   customItems!: Table<CustomItem, string>
   customSpells!: Table<CustomSpell, string>
   shops!: Table<Merchant, string>
+  lootTables!: Table<LootTable, string>
+  campaigns!: Table<Campaign, string>
+  customMonsters!: Table<CustomMonster, string>
+  encounters!: Table<Encounter, 'active'>
 
   constructor() {
     super('ember-ledger')
@@ -58,7 +65,16 @@ class LedgerDB extends Dexie {
         character.playerData.conditions ??= []
       }),
     )
+    this.version(3).stores({ lootTables: 'id', campaigns: 'id', customMonsters: 'id', encounters: 'id' })
   }
 }
 
 export const db = new LedgerDB()
+
+export async function seedStarterLoot() {
+  await db.transaction('rw', db.lootTables, db.preferences, async () => {
+    if (await db.preferences.get('starterLootSeeded')) return
+    if (!(await db.lootTables.count())) await db.lootTables.bulkAdd(starterLootTables)
+    await db.preferences.put({ key: 'starterLootSeeded', value: 'true' })
+  })
+}

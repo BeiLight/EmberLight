@@ -2,11 +2,11 @@ import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Archive, Download, FileJson, Upload } from 'lucide-react'
 import { equipment, spells } from '../srd'
 import { useLedger } from '../store'
-import { applyPacket, exportBackup, exportCharacter, exportShop, playerDiff, readPacket, type Packet, type PlayerRequest } from '../transfer'
+import { applyPacket, exportBackup, exportCharacter, exportLoot, exportShop, playerDiff, readPacket, type Packet, type PlayerRequest } from '../transfer'
 import { CheckField, Modal, Select, TextArea, valueOf } from './PhaseTwoFields'
 
-const formats = ['Full database backup', 'Character sheet', 'Custom item/spell pack', 'Shop preset', 'Player Request'] as const
-const packetNames = { backup: 'Full database backup', character: 'Character sheet', content: 'Custom item/spell pack', shop: 'Shop preset', request: 'Player Request' }
+const formats = ['Full database backup', 'Character sheet', 'Custom item/spell pack', 'Shop preset', 'Player Request', 'Loot table'] as const
+const packetNames = { backup: 'Full database backup', character: 'Character sheet', content: 'Custom item/spell pack', shop: 'Shop preset', request: 'Player Request', loot: 'Loot table' }
 
 function download(packet: Packet) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(packet, null, 2)], { type: 'application/json' }))
@@ -18,7 +18,7 @@ function download(packet: Packet) {
 }
 
 function PacketReview({ packet, close, imported }: { packet: Packet; close: () => void; imported: (message: string) => void }) {
-  const { characters, customItems, customSpells, shops, flush, load } = useLedger()
+  const { characters, customItems, customSpells, shops, lootTables, flush, load } = useLedger()
   const match = packet.kind === 'character' ? characters.find(({ id }) => id === packet.data.character.id) : undefined
   const [targetId, setTargetId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -45,6 +45,7 @@ function PacketReview({ packet, close, imported }: { packet: Packet; close: () =
     {packet.kind === 'backup' && <>
       <p className="danger">Restoring replaces all of this browser’s Ember Ledger data, including DM notes and roll history. Export your current backup first if you want to keep it.</p>
       <p>{packet.data.characters.length} characters · {packet.data.customItems.length} custom items · {packet.data.customSpells.length} custom spells · {packet.data.shops.length} shops · {packet.data.rolls.length} rolls</p>
+      <p>{packet.data.lootTables?.length ?? 0} loot tables · {packet.data.campaigns.length} campaigns · {packet.data.customMonsters.length} custom monsters</p>
     </>}
     {packet.kind === 'character' && <>
       <p><strong>Incoming character:</strong> {packet.data.character.playerData.name || 'Unnamed character'} · Level {packet.data.character.playerData.level}</p>
@@ -63,6 +64,7 @@ function PacketReview({ packet, close, imported }: { packet: Packet; close: () =
     </>}
     {packet.kind === 'content' && <><p>{packet.data.customItems.length} custom items · {packet.data.customSpells.length} custom spells</p><p>Matching custom IDs are replaced. All other entries are kept.</p><p>{[...packet.data.customItems, ...packet.data.customSpells].filter((entry) => customItems.some(({ id }) => id === entry.id) || customSpells.some(({ id }) => id === entry.id)).map(({ name }) => name).join(', ') || 'No existing names to replace.'}</p></>}
     {packet.kind === 'shop' && <><p><strong>{packet.data.shop.name}</strong> · {packet.data.shop.items.length} explicitly stocked items · {packet.data.shop.tags.length} tag filters</p><p>{shops.some(({ id }) => id === packet.data.shop.id) ? 'This replaces the local shop with the same ID, including its available stock.' : 'This adds a new merchant with its recorded stock.'} Existing custom item definitions are not overwritten.</p></>}
+    {packet.kind === 'loot' && <><p><strong>{packet.data.table.name}</strong> · {packet.data.table.die} · {packet.data.table.rows.length} entries</p><p>{lootTables.some(({ id }) => id === packet.data.table.id) ? 'This replaces the local loot table with the same ID.' : 'This adds a new loot table.'} Existing custom item definitions are not overwritten.</p></>}
     {requests && <><p><strong>Requested for:</strong> {requests.characterName || 'Unnamed character'} ({requests.characterId})</p><p>{requests.note || 'No note included.'}</p><ul className="request-list">{requests.entries.map((entry, index) => <li key={index}>{entry.quantity} × {entry.name} <span className="muted">({entry.kind})</span></li>)}</ul><p>Review only. Opening a request does not grant items or spells or spend coins.</p></>}
     {error && <div role="alert" className="danger">{error}</div>}
     <div className="dialog-actions"><button className="btn" disabled={busy} onClick={close}>{requests ? 'Close review' : 'Cancel'}</button>{!requests && <button className={`btn ${packet.kind === 'backup' ? 'destructive' : 'primary'}`} disabled={busy} onClick={() => void confirm()}>{packet.kind === 'backup' ? 'Restore backup' : 'Confirm import'}</button>}</div>
@@ -97,10 +99,11 @@ function RequestFields({ entries, setEntries }: { entries: PlayerRequest['entrie
 }
 
 export function Transfer() {
-  const { activeId, characters, customItems, customSpells, shops, flush } = useLedger()
+  const { activeId, characters, customItems, customSpells, shops, lootTables, flush } = useLedger()
   const [format, setFormat] = useState<typeof formats[number]>(formats[0])
   const [characterId, setCharacterId] = useState(activeId ?? characters[0]?.id ?? '')
   const [shopId, setShopId] = useState(shops[0]?.id ?? '')
+  const [lootId, setLootId] = useState(lootTables[0]?.id ?? '')
   const [requestEntries, setRequestEntries] = useState<PlayerRequest['entries']>([])
   const [packet, setPacket] = useState<Packet>()
   const [status, setStatus] = useState('')
@@ -108,6 +111,7 @@ export function Transfer() {
   const [busy, setBusy] = useState(false)
   const character = characters.find(({ id }) => id === characterId)
   const shop = shops.find(({ id }) => id === shopId)
+  const loot = lootTables.find(({ id }) => id === lootId)
   async function exportFile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -118,6 +122,7 @@ export function Transfer() {
       if (format === 'Full database backup') { await flush(); packet = await exportBackup() }
       else if (format === 'Character sheet' && character) packet = exportCharacter(character, customItems, customSpells)
       else if (format === 'Shop preset' && shop) packet = exportShop(shop, customItems)
+      else if (format === 'Loot table' && loot) packet = exportLoot(loot, customItems)
       else if (format === 'Custom item/spell pack') {
         const items = customItems.filter(({ id }) => form.has(`pack-item:${id}`))
         const spells = customSpells.filter(({ id }) => form.has(`pack-spell:${id}`))
@@ -165,6 +170,9 @@ export function Transfer() {
           </div>}
           {format === 'Shop preset' && <label className="field">Shop<select aria-label="Shop" value={shopId} onChange={(e) => setShopId(e.target.value)}>
             <option value="">Select a merchant…</option>{shops.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select></label>}
+          {format === 'Loot table' && <label className="field">Loot table<select aria-label="Loot table" value={lootId} onChange={(e) => setLootId(e.target.value)}>
+            <option value="">Select a loot table…</option>{lootTables.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select></label>}
           {format === 'Player Request' && (character ? <RequestFields entries={requestEntries} setEntries={setRequestEntries} /> : <p className="muted">Select a character to make a request.</p>)}
           <div><button className="btn primary" disabled={busy}><Download size={16} /> Download JSON</button></div>

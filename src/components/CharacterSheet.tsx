@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Backpack, BookOpen, CircleAlert, Coins, Heart, LockKeyhole, Minus, PackageOpen, Plus, ScrollText, Shield, Sparkles, Swords, Trash2, Zap } from 'lucide-react'
 import type { Character } from '../db'
 import { abilities, abilityNames, armorClass, carryingCapacity, denominations, inventoryWeight, modifier, proficiency, signed, skills, type Skill } from '../rules'
@@ -26,6 +26,7 @@ export function CharacterSheet({ character }: { character: Character }) {
   const [tab, setTab] = useState<typeof tabs[number]['id']>('overview')
   const [selling, setSelling] = useState<Equipment>()
   const deleteDialog = useRef<HTMLDialogElement>(null)
+  const deleteTitle = useId()
   const { updatePlayer, updateNotes, navigate, deleteCharacter, changeQuantity, unpack, toggleSpell, customItems, customSpells } = useLedger()
   const { playerData: player, dmNotes } = character
   const prof = proficiency(player.level)
@@ -118,16 +119,17 @@ export function CharacterSheet({ character }: { character: Character }) {
       <section className="panel section">
         <div className="section-header"><h2>Equipment <span className="count">{player.inventory.length}</span></h2><button className="btn" onClick={() => navigate('compendium')}><BookOpen size={16} /> Browse compendium</button></div>
         {!player.inventory.length && <div className="small-empty"><Backpack size={23} /><strong>Your inventory is empty</strong><p>Add items directly from the SRD Compendium.</p></div>}
-        {player.inventory.map(({ id, quantity }) => {
+        {player.inventory.map(({ id, quantity, label }) => {
           const item = getItem(id)
-          if (!item) return null
-          const pounds = itemWeight(item)
+          const name = item?.name ?? label
+          if (!name) return null
+          const pounds = item ? itemWeight(item) : undefined
           return <div className="inventory-row" key={id}>
-            <details><summary><strong>{item.name}</strong><span>{categoryOf(item)}</span></summary><EquipmentDetails item={item} /></details>
+            {item ? <details><summary><strong>{name}</strong><span>{categoryOf(item)}</span></summary><EquipmentDetails item={item} /></details> : <div className="raw-loot"><strong>{name}</strong><span className="muted">Loot find · Weight not specified</span></div>}
             <div className="inventory-actions"><span className="unit-weight">{pounds === undefined ? '—' : `${Math.round(pounds * 100) * quantity / 100} lbs`}</span>
-              {item.contents && <button className="btn" onClick={() => unpack(id, true)}><PackageOpen size={16} /> Unpack</button>}
-              <button className="btn" aria-label={`Sell ${item.name}`} onClick={() => setSelling(item)}>Sell</button>
-              <div className="stepper"><button className="icon-btn" aria-label={`Remove one ${item.name}`} onClick={() => changeQuantity(id, quantity - 1)}><Minus size={15} /></button><span aria-label="Quantity">{quantity}</span><button className="icon-btn" aria-label={`Add one ${item.name}`} onClick={() => changeQuantity(id, quantity + 1)}><Plus size={15} /></button></div>
+              {item?.contents && <button className="btn" onClick={() => unpack(id, true)}><PackageOpen size={16} /> Unpack</button>}
+              {item && <button className="btn" aria-label={`Sell ${item.name}`} onClick={() => setSelling(item)}>Sell</button>}
+              <div className="stepper"><button className="icon-btn" aria-label={`Remove one ${name}`} onClick={() => changeQuantity(id, quantity - 1)}><Minus size={15} /></button><span aria-label="Quantity">{quantity}</span><button className="icon-btn" aria-label={`Add one ${name}`} onClick={() => changeQuantity(id, quantity + 1)}><Plus size={15} /></button></div>
             </div>
           </div>
         })}
@@ -150,8 +152,8 @@ export function CharacterSheet({ character }: { character: Character }) {
       <label className="field notes-field">Private notes<textarea rows={12} value={dmNotes.text} onChange={(e) => updateNotes(e.target.value)} placeholder="Keep quests, secrets, and reminders here…" /></label>
     </section>}
 
-    <dialog className="dialog" ref={deleteDialog} aria-labelledby="delete-title">
-      <h2 id="delete-title">Delete {player.name || 'character'}?</h2>
+    <dialog className="dialog" ref={deleteDialog} aria-labelledby={deleteTitle}>
+      <h2 id={deleteTitle}>Delete {player.name || 'character'}?</h2>
       <p>This permanently deletes the character sheet, inventory, spellbook, and DM notes from this device.</p>
       <div className="dialog-actions"><button autoFocus className="btn" onClick={() => deleteDialog.current?.close()}>Cancel</button><button className="btn destructive" onClick={() => { deleteDialog.current?.close(); deleteCharacter(character.id) }}>Delete character</button></div>
     </dialog>

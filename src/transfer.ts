@@ -1,6 +1,9 @@
 import { z } from 'zod'
+import { campaignSchema } from './campaign'
+import { customMonsterSchema, encounterSchema, monsterById } from './combat'
 import { coinAmount, customItemSchema, customSpellSchema, longText, recordId, text, unique, type CustomItem, type CustomSpell } from './custom'
 import { db, type Character } from './db'
+import { lootTableSchema, type LootTable } from './loot'
 import { abilities, denominations, skills } from './rules'
 import { merchantSchema } from './shop'
 import { conditions, equipmentById, spellById } from './srd'
@@ -18,7 +21,7 @@ const playerSchema = z.object({
   hp: z.object({ current: coinAmount, max: coinAmount, temp: coinAmount }),
   deathSaves: z.object({ successes: coinAmount.max(3), failures: coinAmount.max(3) }),
   spellbook: z.array(recordId).refine(unique), currency: z.record(z.enum(denominations), coinAmount),
-  inventory: z.array(z.object({ id: recordId, quantity: z.int().min(1) })).refine(distinctIds),
+  inventory: z.array(z.object({ id: recordId, quantity: z.int().min(1), label: longText.optional() })).refine(distinctIds),
   equipped: z.object({ armor: recordId.nullable(), shield: recordId.nullable() }),
   bio: z.string(), conditions: z.array(recordId.refine((id) => conditionIds.has(id))).refine(unique).default([]),
 })
@@ -34,6 +37,10 @@ const backupSchema = z.object({
   ...content, characters: z.array(storedCharacterSchema).refine(distinctIds), shops: z.array(merchantSchema).refine(distinctIds),
   rolls: z.array(rollSchema).refine((rolls) => unique(rolls.map(({ id }) => id))),
   preferences: z.array(preferenceSchema).refine((preferences) => unique(preferences.map(({ key }) => key))),
+  lootTables: z.array(lootTableSchema).refine(distinctIds).optional(),
+  campaigns: z.array(campaignSchema).refine(distinctIds).default([]),
+  customMonsters: z.array(customMonsterSchema).refine(distinctIds).default([]),
+  encounters: z.array(encounterSchema).max(1).default([]),
 })
 const envelope = { format: z.literal('ember-ledger'), version: z.literal(1) }
 const requestSchema = z.object({
@@ -45,6 +52,7 @@ const packetSchema = z.discriminatedUnion('kind', [
   z.object({ ...envelope, kind: z.literal('character'), data: z.object({ ...content, character: characterSchema }) }),
   z.object({ ...envelope, kind: z.literal('content'), data: z.object(content) }),
   z.object({ ...envelope, kind: z.literal('shop'), data: z.object({ customItems: itemsSchema, shop: merchantSchema }) }),
+  z.object({ ...envelope, kind: z.literal('loot'), data: z.object({ customItems: itemsSchema, table: lootTableSchema }) }),
   z.object({ ...envelope, kind: z.literal('request'), data: requestSchema }),
 ])
 
@@ -86,14 +94,15 @@ export function playerDiff(incoming: PlayerPacket, local?: Character) {
   })
 }
 
-const tables = () => [db.characters, db.customItems, db.customSpells, db.shops, db.rolls, db.preferences]
+const tables = () => [db.characters, db.customItems, db.customSpells, db.shops, db.rolls, db.preferences, db.lootTables, db.campaigns, db.customMonsters, db.encounters]
 
 export async function exportBackup(): Promise<Packet> {
   const data = await db.transaction('r', tables(), async () => {
-    const [characters, customItems, customSpells, shops, rolls, preferences] = await Promise.all([
+    const [characters, customItems, customSpells, shops, rolls, preferences, lootTables, campaigns, customMonsters, encounters] = await Promise.all([
       db.characters.toArray(), db.customItems.toArray(), db.customSpells.toArray(), db.shops.toArray(), db.rolls.toArray(), db.preferences.toArray(),
+      db.lootTables.toArray(), db.campaigns.toArray(), db.customMonsters.toArray(), db.encounters.toArray(),
     ])
-    return { characters, customItems, customSpells, shops, rolls: rolls.map((roll) => ({ ...roll, id: roll.id! })), preferences }
+    return { characters, customItems, customSpells, shops, rolls: rolls.map((roll) => ({ ...roll, id: roll.id! })), preferences, lootTables, campaigns, customMonsters, encounters }
   })
   return { format: 'ember-ledger', version: 1, kind: 'backup', data }
 }
@@ -114,11 +123,25 @@ export function exportShop(shop: Shop, customItems: CustomItem[]): Packet {
   } }
 }
 
+export function exportLoot(table: LootTable, customItems: CustomItem[]): Packet {
+  const ids = new Set(table.rows.flatMap(({ reward }) => reward.kind === 'item' ? [reward.itemId] : []))
+  return { format: 'ember-ledger', version: 1, kind: 'loot', data: { table, customItems: customItems.filter(({ id }) => ids.has(id)) } }
+}
+
+function assertLootReferences(lootTables: LootTable[], customItems: CustomItem[]) {
+  const ids = new Set(customItems.map(({ id }) => id))
+  for (const table of lootTables) {
+    for (const { reward } of table.rows) {
+      if (reward.kind === 'item' && !equipmentById.has(reward.itemId) && !ids.has(reward.itemId)) throw new Error(`Missing loot item: ${reward.itemId}`)
+    }
+  }
+}
+
 function assertReferences(characters: PlayerPacket[], shops: Shop[], customItems: CustomItem[], customSpells: CustomSpell[]) {
   const items = new Set(customItems.map(({ id }) => id))
   const spells = new Set(customSpells.map(({ id }) => id))
   for (const { playerData } of characters) {
-    for (const { id } of playerData.inventory) if (!equipmentById.has(id) && !items.has(id)) throw new Error(`Missing inventory item: ${id}`)
+    for (const { id, label } of playerData.inventory) if (!equipmentById.has(id) && !items.has(id) && !(id.startsWith('loot-text:') && label?.trim())) throw new Error(`Missing inventory item: ${id}`)
     for (const id of playerData.spellbook) if (!spellById.has(id) && !spells.has(id)) throw new Error(`Missing spellbook spell: ${id}`)
     for (const id of Object.values(playerData.equipped)) {
       if (id !== null && !playerData.inventory.some((item) => item.id === id)) throw new Error(`Equipped item is not in inventory: ${id}`)
@@ -133,11 +156,22 @@ function assertReferences(characters: PlayerPacket[], shops: Shop[], customItems
 
 async function restore(data: Backup) {
   assertReferences(data.characters, data.shops, data.customItems, data.customSpells)
+  assertLootReferences(data.lootTables ?? [], data.customItems)
+  const characters = new Set(data.characters.map(({ id }) => id))
+  const custom = new Set(data.customMonsters.map(({ id }) => id))
+  for (const { combatants } of data.encounters) {
+    for (const { source, refId } of combatants) {
+      if (!(source === 'character' ? characters : source === 'custom' ? custom : monsterById).has(refId)) throw new Error(`Missing combatant reference: ${refId}`)
+    }
+  }
   await Promise.all(tables().map((table) => table.clear()))
   await Promise.all([
     db.characters.bulkAdd(data.characters), db.customItems.bulkAdd(data.customItems), db.customSpells.bulkAdd(data.customSpells),
     db.shops.bulkAdd(data.shops), db.rolls.bulkAdd(data.rolls), db.preferences.bulkAdd(data.preferences),
+    db.lootTables.bulkAdd(data.lootTables ?? []), db.campaigns.bulkAdd(data.campaigns),
+    db.customMonsters.bulkAdd(data.customMonsters), db.encounters.bulkAdd(data.encounters),
   ])
+  if (data.lootTables) await db.preferences.put({ key: 'starterLootSeeded', value: 'true' })
 }
 
 export async function applyPacket(packet: Exclude<Packet, { kind: 'request' }>, targetId?: string) {
@@ -150,6 +184,12 @@ export async function applyPacket(packet: Exclude<Packet, { kind: 'request' }>, 
     }
     const existingItems = await db.customItems.toArray()
     const addItems = packet.data.customItems.filter((entry) => !existingItems.some(({ id }) => id === entry.id))
+    if (packet.kind === 'loot') {
+      assertLootReferences([packet.data.table], [...existingItems, ...addItems])
+      await db.customItems.bulkAdd(addItems)
+      await db.lootTables.put(packet.data.table)
+      return
+    }
     if (packet.kind === 'shop') {
       assertReferences([], [packet.data.shop], [...existingItems, ...addItems], [])
       await db.customItems.bulkAdd(addItems)

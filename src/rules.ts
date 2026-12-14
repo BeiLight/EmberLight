@@ -16,7 +16,7 @@ export const skills = {
 export type Skill = keyof typeof skills
 export const denominations = ['cp', 'sp', 'ep', 'gp', 'pp'] as const
 export type Currency = Record<typeof denominations[number], number>
-export type InventoryEntry = { id: string; quantity: number }
+export type InventoryEntry = { id: string; quantity: number; label?: string }
 export const emptyCurrency: Currency = { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }
 
 export function modifier(score: number) {

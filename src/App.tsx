@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Archive, BookOpen, Check, ChevronRight, Dices, FlaskConical, PanelLeftClose, PanelLeftOpen, Plus, ScrollText, Shield, Store, Swords } from 'lucide-react'
+import { Archive, BookOpen, BookOpenText, Check, ChevronRight, Columns2, Dices, FlaskConical, Gift, PanelLeftClose, PanelLeftOpen, Plus, Scroll, ScrollText, Shield, Store, Swords } from 'lucide-react'
 import { CharacterSheet } from './components/CharacterSheet'
 import { Compendium } from './components/Compendium'
 import { DiceDrawer } from './components/DiceDrawer'
 import { Creator } from './components/Creator'
 import { Shops } from './components/Shops'
 import { Transfer } from './components/Transfer'
+import { CombatTracker } from './components/CombatTracker'
+import { LootTables } from './components/LootTables'
+import { MonsterBlock } from './components/MonsterBlock'
+import { Notebook } from './components/Notebook'
+import type { MonsterRef } from './combat'
 import { useLedger, type Screen } from './store'
 
 const workspace = {
@@ -14,6 +19,10 @@ const workspace = {
   shops: { label: 'Shops', Icon: Store },
   creator: { label: 'Custom Creator', Icon: FlaskConical },
   transfer: { label: 'JSON Manager', Icon: Archive },
+  loot: { label: 'Loot Tables', Icon: Gift },
+  combat: { label: 'Combat Tracker', Icon: Swords },
+  notebook: { label: 'Campaign Notebook', Icon: BookOpenText },
+  monster: { label: 'Monster Stat Block', Icon: Scroll },
 }
 
 export function App() {
@@ -21,6 +30,17 @@ export function App() {
   const active = characters.find(({ id }) => id === activeId)
   const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState('')
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
+  const [split, setSplit] = useState(false)
+  const [right, setRight] = useState<Screen>('monster')
+  const [focusedMonster, setFocusedMonster] = useState<MonsterRef>()
+  const splitActive = wide && split
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1280px)')
+    const onChange = () => setWide(media.matches)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
   useEffect(() => { window.scrollTo(0, 0) }, [screen, activeId])
   function openNew() {
     setName('')
@@ -31,6 +51,31 @@ export function App() {
     if (!name.trim()) return
     createCharacter(name)
     dialog.current?.close()
+  }
+  function inspect(reference: MonsterRef, pane: 'left' | 'right') {
+    setFocusedMonster(reference)
+    if (!splitActive) navigate('monster')
+    else if (pane === 'left') setRight('monster')
+    else navigate('monster')
+  }
+  function renderView(view: Screen, pane: 'left' | 'right') {
+    switch (view) {
+      case 'compendium': return <Compendium active={active} />
+      case 'shops': return <Shops active={active} />
+      case 'creator': return <Creator />
+      case 'transfer': return <Transfer />
+      case 'loot': return <LootTables />
+      case 'combat': return <CombatTracker inspect={(reference) => inspect(reference, pane)} />
+      case 'notebook': return <Notebook />
+      case 'monster': return <MonsterBlock focused={focusedMonster} select={setFocusedMonster} />
+      case 'character': return active ? <CharacterSheet key={active.id} character={active} /> : <section className="empty-home">
+        <div className="empty-art"><Swords size={42} strokeWidth={1.4} /></div>
+        <p className="eyebrow"><Shield size={14} /> YOUR ADVENTURE STARTS HERE</p>
+        <h1>Character Sheet</h1>
+        <p>Create your first character to track abilities, equipment, spells, and private DM notes. Everything stays on this device.</p>
+        <button className="btn primary" onClick={openNew}><Plus size={17} /> Create character</button>
+      </section>
+    }
   }
 
   return <div className={`layout ${collapsed ? 'collapsed' : ''}`}>
@@ -62,23 +107,21 @@ export function App() {
     <main>
       <div className="topbar">
         <div className="crumb"><span>Workspace</span><ChevronRight size={13} /><strong>{workspace[screen].label}</strong></div>
-        <span className="edition">SRD 5.1 · 2014 RULES</span>
+        <div className="topbar-tools"><span className="edition">SRD 5.1 · 2014 RULES</span>
+          <button className="btn split-toggle" aria-pressed={splitActive} disabled={!wide || !ready} onClick={() => setSplit(!split)} title={wide ? 'Toggle side-by-side workspace' : 'Available at 1280px and wider'}><Columns2 size={16} /> DM Split-View</button>
+        </div>
       </div>
       {error && <div role="alert" className="error-banner">{error}</div>}
       <div className="content">
-        {!ready ? !error && <p role="status">Opening local ledger…</p>
-          : screen === 'compendium' ? <Compendium active={active} />
-          : screen === 'shops' ? <Shops active={active} />
-          : screen === 'creator' ? <Creator />
-          : screen === 'transfer' ? <Transfer />
-          : active ? <CharacterSheet key={active.id} character={active} />
-          : <section className="empty-home">
-              <div className="empty-art"><Swords size={42} strokeWidth={1.4} /></div>
-              <p className="eyebrow"><Shield size={14} /> YOUR ADVENTURE STARTS HERE</p>
-              <h1>Character Sheet</h1>
-              <p>Create your first character to track abilities, equipment, spells, and private DM notes. Everything stays on this device.</p>
-              <button className="btn primary" onClick={openNew}><Plus size={17} /> Create character</button>
-            </section>}
+        {!ready ? !error && <p role="status">Opening local ledger…</p> : splitActive ? <div className="dm-split">
+          {([{ pane: 'left', view: screen, change: navigate }, { pane: 'right', view: right, change: setRight }] as const).map(({ pane, view, change }) =>
+            <section className="dm-pane" aria-label={`${pane === 'left' ? 'Left' : 'Right'} panel`} key={pane}>
+              <label className="field dm-panel-picker">{pane === 'left' ? 'Left panel' : 'Right panel'}<select aria-label={pane === 'left' ? 'Left panel view' : 'Right panel view'} value={view} onChange={(e) => change(e.target.value as Screen)}>
+                {(Object.keys(workspace) as Screen[]).map((id) => <option value={id} key={id}>{workspace[id].label}</option>)}
+              </select></label>
+              {renderView(view, pane)}
+            </section>)}
+        </div> : renderView(screen, 'left')}
       </div>
     </main>
 

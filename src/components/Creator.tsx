@@ -119,6 +119,7 @@ export function Creator() {
     </Modal>}
     {deleting && <Modal title={`Delete ${deleting.name}?`} close={() => setDeleting(undefined)}>
       <p>This removes the {kind} from the compendium and any character or shop using it.</p>
+      {kind === 'item' && <p>Loot table references are kept as plain text.</p>}
       <div className="dialog-actions"><button className="btn" onClick={() => setDeleting(undefined)}>Cancel</button><button className="btn destructive" onClick={() => { deleteCustom(kind, deleting.id); setDeleting(undefined) }}>Delete {kind}</button></div>
     </Modal>}
   </>

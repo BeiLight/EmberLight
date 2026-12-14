@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "verify:browser": "node scripts/verify-browser.mjs",
-    "verify:phase2": "node scripts/verify-phase2.mjs"
+    "verify:phase2": "node scripts/verify-phase2.mjs",
+    "verify:phase3": "node scripts/verify-phase3.mjs"
   },
   "dependencies": {
     "dexie": "^4.2.1",
@@ -18,6 +19,7 @@
     "lucide-react": "^0.468.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
+    "react-markdown": "^10.1.0",
     "zod": "^4.6.7",
     "zustand": "^5.0.8"
   },

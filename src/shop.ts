@@ -58,7 +58,7 @@ export function changeInventory(inventory: InventoryEntry[], id: string, delta: 
   if (!entry) return delta > 0 ? [...inventory, { id, quantity: delta }] : inventory
   const quantity = Math.max(0, entry.quantity + delta)
   return quantity
-    ? inventory.map((item) => item.id === id ? { id, quantity } : item)
+    ? inventory.map((item) => item.id === id ? { ...item, quantity } : item)
     : inventory.filter((item) => item.id !== id)
 }
 

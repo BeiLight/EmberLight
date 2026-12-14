@@ -71,7 +71,10 @@ function EntryDetails({ entry }: { entry: Entry }) {
       {!!item.higher_level?.length && <div className="detail-list"><h4>At higher levels</h4>{item.higher_level.map((text, i) => <p key={i}>{text}</p>)}</div>}
     </div>
   }
-  const { item } = entry
+  return <MonsterDetails item={entry.item} />
+}
+
+export function MonsterDetails({ item }: { item: typeof monsters[number] }) {
   return <div className="details">
     <Info data={{ Size: item.size, Alignment: item.alignment, 'Armor Class': item.armor_class.map(({ value, type }) => `${value} (${type})`).join(', '), 'Hit points': `${item.hit_points} (${item.hit_points_roll})`, Speed: Object.entries(item.speed).map(([type, speed]) => `${type} ${speed}`).join(', '), XP: item.xp, Languages: item.languages || 'None' }} />
     <Info data={Object.fromEntries((['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const).map((key) => [key.slice(0, 3).toUpperCase(), `${item[key]} (${signed(modifier(item[key]))})`]))} />

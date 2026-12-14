@@ -1,10 +1,13 @@
 import { create } from 'zustand'
-import { db, newCharacter, type Character, type PlayerData } from './db'
+import { db, newCharacter, seedStarterLoot, type Character, type PlayerData } from './db'
 import { catalogItem, catalogSpell, type CustomItem, type CustomSpell } from './custom'
 import { changeInventory, purchase, removeOne, sell, shopOffers, type Merchant, type Purchase } from './shop'
 import type { Roll } from './dice'
+import type { Campaign } from './campaign'
+import { emptyEncounter, removeCombatant, type CustomMonster, type Encounter } from './combat'
+import { evaluateCurrency, type LootReward, type LootTable } from './loot'
 
-export type Screen = 'character' | 'compendium' | 'creator' | 'shops' | 'transfer'
+export type Screen = 'character' | 'compendium' | 'creator' | 'shops' | 'transfer' | 'loot' | 'combat' | 'notebook' | 'monster'
 
 type Ledger = {
   ready: boolean
@@ -15,6 +18,10 @@ type Ledger = {
   customItems: CustomItem[]
   customSpells: CustomSpell[]
   shops: Merchant[]
+  lootTables: LootTable[]
+  campaigns: Campaign[]
+  customMonsters: CustomMonster[]
+  encounter: Encounter
   screen: Screen
   collapsed: boolean
   diceOpen: boolean
@@ -36,6 +43,15 @@ type Ledger = {
   deleteShop: (id: string) => void
   buyItem: (id: string, shopId?: string, override?: boolean) => Purchase
   sellItem: (id: string, price: number) => boolean
+  saveLootTable: (table: LootTable) => void
+  deleteLootTable: (id: string) => void
+  assignLoot: (reward: LootReward) => { ok: boolean; message: string }
+  saveCampaign: (campaign: Campaign) => void
+  deleteCampaign: (id: string) => void
+  appendSession: (campaignId: string, noteId: string, markdown: string) => boolean
+  saveMonster: (monster: CustomMonster) => void
+  updateEncounter: (update: (encounter: Encounter) => Encounter) => void
+  updateCombatHp: (id: string, hp: number) => void
   addRoll: (roll: Roll) => void
   clearRolls: () => void
   navigate: (screen: Screen) => void
@@ -73,15 +89,18 @@ export const useLedger = create<Ledger>((set, get) => {
   }
   return {
     ready: false, error: '', characters: [], activeId: null, rolls: [], customItems: [], customSpells: [], shops: [],
+    lootTables: [], campaigns: [], customMonsters: [], encounter: emptyEncounter(),
     screen: 'character', collapsed: false, diceOpen: false,
     async load() {
       try {
-        const [characters, active, rolls, customItems, customSpells, shops] = await Promise.all([
+        await seedStarterLoot()
+        const [characters, active, rolls, customItems, customSpells, shops, lootTables, campaigns, customMonsters, encounter] = await Promise.all([
           db.characters.toArray(), db.preferences.get('activeCharacter'), db.rolls.orderBy('id').reverse().toArray(),
           db.customItems.toArray(), db.customSpells.toArray(), db.shops.toArray(),
+          db.lootTables.toArray(), db.campaigns.toArray(), db.customMonsters.toArray(), db.encounters.get('active'),
         ])
         const activeId = characters.find(({ id }) => id === active?.value)?.id ?? characters[0]?.id ?? null
-        set({ ready: true, characters, activeId, rolls, customItems, customSpells, shops, error: '' })
+        set({ ready: true, characters, activeId, rolls, customItems, customSpells, shops, lootTables, campaigns, customMonsters, encounter: encounter ?? emptyEncounter(), error: '' })
       } catch {
         set({ error: 'Could not open local storage. Check this browser’s site storage settings.' })
       }
@@ -101,12 +120,16 @@ export const useLedger = create<Ledger>((set, get) => {
       persist(() => saveSelection(id))
     },
     deleteCharacter(id) {
-      const characters = get().characters.filter((character) => character.id !== id)
-      const activeId = get().activeId === id ? characters[0]?.id ?? null : get().activeId
-      set({ characters, activeId })
-      persist(() => db.transaction('rw', db.characters, db.preferences, async () => {
+      const state = get()
+      const characters = state.characters.filter((character) => character.id !== id)
+      const activeId = state.activeId === id ? characters[0]?.id ?? null : state.activeId
+      const encounter = state.encounter.combatants.filter((actor) => actor.source === 'character' && actor.refId === id)
+        .reduce((current, actor) => removeCombatant(current, actor.id), state.encounter)
+      set({ characters, activeId, encounter })
+      persist(() => db.transaction('rw', db.characters, db.preferences, db.encounters, async () => {
         await db.characters.delete(id)
         await saveSelection(activeId)
+        if (encounter !== state.encounter) await db.encounters.put(encounter)
       }))
     },
     updatePlayer(update) {
@@ -169,14 +192,21 @@ export const useLedger = create<Ledger>((set, get) => {
         ...shop, items: shop.items.filter((item) => item.id !== id),
         taggedQuantities: shop.taggedQuantities.filter((item) => item.id !== id),
       })) : state.shops
+      const name = catalogItem(state.customItems, id)?.name ?? 'Removed custom item'
+      const lootTables = kind === 'item' ? state.lootTables.map((table) => ({
+        ...table, rows: table.rows.map((row) => row.reward.kind === 'item' && row.reward.itemId === id ? { ...row, reward: { kind: 'text' as const, text: name } } : row),
+      })) : state.lootTables
       set(kind === 'item'
-        ? { characters, shops, customItems: state.customItems.filter((item) => item.id !== id) }
+        ? { characters, shops, lootTables, customItems: state.customItems.filter((item) => item.id !== id) }
         : { characters, customSpells: state.customSpells.filter((spell) => spell.id !== id) })
       const table = kind === 'item' ? db.customItems : db.customSpells
-      persist(() => db.transaction('rw', table, db.characters, db.shops, async () => {
+      persist(() => db.transaction('rw', [table, db.characters, db.shops, db.lootTables], async () => {
         await table.delete(id)
         await db.characters.bulkPut(changed)
-        if (kind === 'item') await db.shops.bulkPut(shops)
+        if (kind === 'item') {
+          await db.shops.bulkPut(shops)
+          await db.lootTables.bulkPut(lootTables)
+        }
       }))
     },
     saveShop(shop) {
@@ -213,6 +243,76 @@ export const useLedger = create<Ledger>((set, get) => {
       if (!playerData) return false
       edit((current) => ({ ...current, playerData }))
       return true
+    },
+    saveLootTable(table) {
+      set({ lootTables: upsert(get().lootTables, table) })
+      persist(() => db.lootTables.put(table))
+    },
+    deleteLootTable(id) {
+      set({ lootTables: get().lootTables.filter((table) => table.id !== id) })
+      persist(() => db.lootTables.delete(id))
+    },
+    assignLoot(reward) {
+      const { characters, activeId, customItems, updatePlayer } = get()
+      const character = characters.find(({ id }) => id === activeId)
+      if (!character) return { ok: false, message: 'Select an active character first.' }
+      if (reward.kind === 'item') {
+        const item = catalogItem(customItems, reward.itemId)
+        if (!item) return { ok: false, message: 'This item is no longer in the compendium.' }
+        get().addItem(reward.itemId)
+        return { ok: true, message: `Added ${item.name} to ${character.playerData.name}.` }
+      }
+      const coins = evaluateCurrency(reward.text)
+      if (coins) {
+        const next = character.playerData.currency[coins.unit] + coins.amount
+        if (!Number.isSafeInteger(next)) return { ok: false, message: 'Coin balance is too large.' }
+        updatePlayer(({ currency }) => ({ currency: { ...currency, [coins.unit]: next } }))
+        return { ok: true, message: `Added ${coins.amount} ${coins.unit.toUpperCase()} to ${character.playerData.name}.` }
+      }
+      updatePlayer(({ inventory }) => {
+        const entry = inventory.find(({ label }) => label === reward.text)
+        return { inventory: entry ? changeInventory(inventory, entry.id, 1) : [...inventory, { id: `loot-text:${crypto.randomUUID()}`, quantity: 1, label: reward.text }] }
+      })
+      return { ok: true, message: `Added ${reward.text} to ${character.playerData.name}.` }
+    },
+    saveCampaign(campaign) {
+      set({ campaigns: upsert(get().campaigns, campaign) })
+      persist(() => db.campaigns.put(campaign))
+    },
+    deleteCampaign(id) {
+      set({ campaigns: get().campaigns.filter((campaign) => campaign.id !== id) })
+      persist(() => db.campaigns.delete(id))
+    },
+    appendSession(campaignId, noteId, markdown) {
+      const campaign = get().campaigns.find(({ id }) => id === campaignId)
+      if (!campaign?.notes.some(({ id, kind }) => id === noteId && kind === 'Sessions')) return false
+      get().saveCampaign({ ...campaign, notes: campaign.notes.map((note) => note.id === noteId
+        ? { ...note, markdown: note.markdown.trimEnd() ? `${note.markdown.trimEnd()}\n\n${markdown}` : markdown }
+        : note) })
+      return true
+    },
+    saveMonster(monster) {
+      set({ customMonsters: upsert(get().customMonsters, monster) })
+      persist(() => db.customMonsters.put(monster))
+    },
+    updateEncounter(update) {
+      const encounter = update(get().encounter)
+      set({ encounter })
+      persist(() => db.encounters.put(encounter))
+    },
+    updateCombatHp(id, hp) {
+      const { encounter, characters } = get()
+      const actor = encounter.combatants.find((actor) => actor.id === id)
+      if (!actor) return
+      const next = { ...encounter, combatants: upsert(encounter.combatants, { ...actor, hp }) }
+      const link = actor.source === 'character' && characters.find(({ id }) => id === actor.refId)
+      if (!link) { get().updateEncounter(() => next); return }
+      const character = { ...link, playerData: { ...link.playerData, hp: { ...link.playerData.hp, current: hp } } }
+      set({ encounter: next, characters: upsert(characters, character) })
+      persist(() => db.transaction('rw', db.encounters, db.characters, async () => {
+        await db.encounters.put(next)
+        await db.characters.put(character)
+      }))
     },
     addRoll(roll) {
       set({ rolls: [roll, ...get().rolls] })
