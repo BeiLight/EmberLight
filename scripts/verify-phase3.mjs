@@ -66,7 +66,7 @@ try {
   await page.unroute(fixtureUrl)
   await page.goto(origin)
   await heading('Rowan').waitFor()
-  await expect(field('Current HP')).toHaveValue('9')
+  await expect(page.getByRole('status', { name: 'Current HP' })).toHaveText('9')
   await button('DM-Only Notes').click()
   await expect(page.getByRole('textbox', { name: 'Private notes', exact: true })).toHaveValue('Keep the lighthouse secret.')
 
@@ -204,7 +204,7 @@ try {
   await expect(page.locator('.markdown strong')).toHaveText('Glow.')
   await button('Character Sheet').click()
   await button('Overview').click()
-  await expect(field('Current HP')).toHaveValue('7')
+  await expect(page.getByRole('status', { name: 'Current HP' })).toHaveText('7')
   await button('Combat Tracker').click()
   await expect(field('HP for Goblin')).toHaveValue('4')
   console.log('PASS: linked PC health, SRD and custom monster initiative, descending turns, rounds, condition countdown and expiry, and stat blocks.')

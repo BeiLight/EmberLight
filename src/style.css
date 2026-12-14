@@ -233,6 +233,26 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 5px
 .notice { border: 1px solid var(--line); background: var(--panel); padding: 10px 13px; border-radius: 7px; }
 
 .topbar-tools, .dm-toolbar { display: flex; align-items: center; gap: 10px; }
+.role-switcher select { min-width: 124px; }
+.public-initiative { display: grid; gap: 3px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 13px; }
+.public-initiative.initiative-current { border-color: var(--accent); }
+.sheet-mode { margin-left: auto; }
+.build-display { overflow-wrap: anywhere; }
+.build-display strong { color: var(--ink, #eeeaf2); font-weight: 600; white-space: pre-wrap; }
+.quick-attack { display: flex; gap: 14px; justify-content: space-between; flex-wrap: wrap; padding: 8px; border-top: 1px solid var(--line); }
+.skill-track, .slot-track { background: var(--inset); padding: 8px; border-radius: 7px; }
+.skill-options { margin-top: 5px; }
+.passive-skills { margin-bottom: 10px; }
+.spell-slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.condition-switch { margin: 4px 5px; }
+.conditions-bar { display: block; margin-block: 10px; color: var(--accent); }
+.condition-reminders > div { margin-top: 8px; padding: 8px; background: var(--inset); border-radius: 7px; }
+.srd-edit-actions { margin: 10px 0; }
+.edited-tag { color: var(--accent); }
+.dice-rolling { gap: 8px; color: var(--accent); }
+.dice-rolling svg { animation: dice-tumble 300ms linear infinite; }
+@keyframes dice-tumble { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dice-rolling svg { animation: none; } }
 .dm-toolbar { align-items: end; flex-wrap: wrap; margin-block: 13px; }
 .dm-toolbar > .field { min-width: 100px; }
 .dm-grow { flex: 1 1 140px; }

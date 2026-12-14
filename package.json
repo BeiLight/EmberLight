@@ -11,7 +11,8 @@
     "test": "vitest run",
     "verify:browser": "node scripts/verify-browser.mjs",
     "verify:phase2": "node scripts/verify-phase2.mjs",
-    "verify:phase3": "node scripts/verify-phase3.mjs"
+    "verify:phase3": "node scripts/verify-phase3.mjs",
+    "verify:phase4": "node scripts/verify-phase4.mjs"
   },
   "dependencies": {
     "dexie": "^4.2.1",
@@ -30,6 +31,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.0.3",
+    "fake-indexeddb": "^6.2.9",
     "tailwindcss": "^4.1.13",
     "typescript": "~5.8.3",
     "vite": "^7.1.7",

@@ -80,6 +80,21 @@ each round. **Campaign Notebook** organizes Markdown notes into sessions,
 NPCs, and locations. At viewport widths of 1280 px or more, **DM Split-View**
 lets you use any two views side by side.
 
+## Play, edit, and share rules
+
+Switch to **Player Mode** for the character sheet, shops, player compendium,
+and read-only initiative. **DM Mode** adds private notes and campaign,
+encounter, and content controls. Set a local four-digit convenience PIN and
+choose the startup role or dice animation speed in **Settings**. The PIN
+does not encrypt this browser’s data.
+
+The sheet opens in **Play Mode**, with build fields locked and live trackers
+available. Use **Edit Sheet** to change abilities, proficiencies, identity,
+maximums, and features. Equip armor, shields, and weapons from Inventory.
+Use short and long rests to spend or recover hit dice and recharge features.
+In DM Mode, edit SRD entries or reset them to the bundled defaults. Share
+rules, custom content, and shops with **Export DM World Pack** in JSON Manager.
+
 ## Verification
 
 Run `npm test` for Vitest. To repeat the standalone browser check, start
@@ -90,6 +105,8 @@ directory.
 Run `npm run verify:phase2` against the same preview to check the migration,
 shops, custom content, and JSON round trips. Run `npm run verify:phase3` to
 check loot, combat, the notebook, split-view, and updated backups.
+Run `npm run verify:phase4` to check the role switch, PIN, sheet, rests,
+SRD edits, World Pack, and settings.
 
 ## SRD attribution
 

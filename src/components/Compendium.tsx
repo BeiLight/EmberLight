@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import Fuse from 'fuse.js'
 import { Backpack, BookOpen, ChevronRight, HeartPulse, PackageOpen, Plus, Search, Shield, Sparkles, Swords } from 'lucide-react'
-import type { Character } from '../db'
+import { compendiumGroups, type VisibleCharacter } from '../role'
 import { customEquipment, customSpellEntry } from '../custom'
 import { categories, categoryOf, conditions, equipment, equipmentDescription, monsters, spells } from '../srd'
 import { useLedger } from '../store'
 import { EquipmentDetails } from './EquipmentDetails'
 import { signed, modifier } from '../rules'
+import { effectiveEntry } from '../srdOverrides'
+import { SrdEntryEditor } from './SrdEntryEditor'
 
 const groups = [
   { id: 'equipment', label: 'Equipment', Icon: Backpack },
@@ -91,30 +93,41 @@ export function MonsterDetails({ item }: { item: typeof monsters[number] }) {
   </div>
 }
 
-export function Compendium({ active }: { active?: Character }) {
-  const { addItem, unpack, toggleSpell, customItems, customSpells } = useLedger()
+export function Compendium({ active }: { active?: VisibleCharacter }) {
+  const { addItem, unpack, toggleSpell, customItems, customSpells, role, overrides } = useLedger()
   const [group, setGroup] = useState<Group>('equipment')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [status, setStatus] = useState('')
-  const listings: Record<Group, Listing[]> = useMemo(() => ({
-    ...srdListings,
-    equipment: [...srdListings.equipment, ...customItems.map((item): Listing => ({ kind: 'equipment', item: customEquipment(item), filter: item.category, description: item.bio, custom: true }))],
-    spells: [...srdListings.spells, ...customSpells.map((spell): Listing => ({ kind: 'spells', item: customSpellEntry(spell), filter: String(spell.level), description: spell.description, custom: true }))],
-  }), [customItems, customSpells])
+  const listings: Record<Group, Listing[]> = useMemo(() => {
+    const listings: Record<Group, Listing[]> = { equipment: [], spells: [], monsters: [], conditions: [] }
+    for (const { id } of compendiumGroups(groups, role)) {
+      listings[id] = srdListings[id].map((entry): Listing => {
+        if (entry.kind === 'equipment') { const item = effectiveEntry(entry.kind, entry.item, overrides); return { ...entry, item, description: equipmentDescription(item).join(' ') } }
+        if (entry.kind === 'spells') { const item = effectiveEntry(entry.kind, entry.item, overrides); return { ...entry, item, filter: String(item.level), description: item.desc.join(' ') } }
+        if (entry.kind === 'monsters') { const item = effectiveEntry(entry.kind, entry.item, overrides); return { ...entry, item, filter: String(item.challenge_rating), description: item.type } }
+        const item = effectiveEntry(entry.kind, entry.item, overrides)
+        return { ...entry, item, description: item.desc.join(' ') }
+      })
+    }
+    listings.equipment.push(...customItems.map((item): Listing => ({ kind: 'equipment', item: customEquipment(item), filter: item.category, description: item.bio, custom: true })))
+    listings.spells.push(...customSpells.map((spell): Listing => ({ kind: 'spells', item: customSpellEntry(spell), filter: String(spell.level), description: spell.description, custom: true })))
+    return listings
+  }, [customItems, customSpells, role, overrides])
   const index = useMemo(() => createIndex(listings[group]), [listings, group])
   const matches = (query.trim() ? index.search(query.trim()).map(({ item }) => item) : listings[group]).filter((item) => !filter || filter === item.filter)
   const entry = matches.find(({ item }) => item.index === selectedId) ?? matches[0]
   const spellAdded = entry?.kind === 'spells' && active?.playerData.spellbook.includes(entry.item.index)
   const GroupIcon = groups.find(({ id }) => id === group)!.Icon
+  const filters = group === 'monsters' ? [...new Set(listings.monsters.map(({ filter }) => Number(filter)))].sort((a, b) => a - b).map((cr) => [String(cr), `CR ${crLabel(cr)}`]) : options[group]
 
   return <>
     <header className="compendium-hero"><p className="eyebrow"><BookOpen size={15} /> THE REFERENCE ARCHIVE</p><h1>SRD Compendium</h1><p>Search the 5e open rules alongside your custom items and spells.</p></header>
-    <nav className="tabs" aria-label="Compendium sections">{groups.map(({ id, label, Icon }) => <button key={id} aria-pressed={group === id} onClick={() => { setGroup(id); setQuery(''); setFilter(''); setSelectedId(''); setStatus('') }}><Icon size={17} />{label}<span className="count">{listings[id].length}</span></button>)}</nav>
+    <nav className="tabs" aria-label="Compendium sections">{compendiumGroups(groups, role).map(({ id, label, Icon }) => <button key={id} aria-pressed={group === id} onClick={() => { setGroup(id); setQuery(''); setFilter(''); setSelectedId(''); setStatus('') }}><Icon size={17} />{label}<span className="count">{listings[id].length}</span></button>)}</nav>
     <div className="compendium-tools">
       <div className="search"><Search size={18} /><input type="search" aria-label="Search compendium" placeholder={`Search ${group}…`} value={query} onChange={(e) => { setQuery(e.target.value); setStatus('') }} /></div>
-      <label className="filter"><span>{filterNames[group]}</span><select aria-label={filterNames[group]} value={filter} onChange={(e) => { setFilter(e.target.value); setStatus('') }}><option value="">All</option>{options[group].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label className="filter"><span>{filterNames[group]}</span><select aria-label={filterNames[group]} value={filter} onChange={(e) => { setFilter(e.target.value); setStatus('') }}><option value="">All</option>{filters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     </div>
     <div className="compendium-grid">
       <section className="panel results" aria-label="Search results">
@@ -126,6 +139,7 @@ export function Compendium({ active }: { active?: Character }) {
       <section className="panel compendium-details" aria-label="Entry details">
         {!entry ? <div className="small-empty"><BookOpen size={24} /><p>No entry to display.</p></div> : <>
           <div className="entry-header"><div className="summary-icon"><GroupIcon size={21} /></div><div><p className="eyebrow">{subtitle(entry)}{entry.custom && ' · Custom'}</p><h2>{entry.item.name}</h2></div></div>
+          {role === 'dm' && !entry.custom && <SrdEntryEditor key={`${entry.kind}:${entry.item.index}`} group={entry.kind} base={srdListings[entry.kind].find(({ item }) => item.index === entry.item.index)!.item} />}
           <EntryDetails entry={entry} />
           {(entry.kind === 'equipment' || entry.kind === 'spells') && <div className="entry-actions">
             <p className="active-status"><Shield size={15} /> {active ? `Active character: ${active.playerData.name || 'Unnamed character'}` : 'Create a character to use these actions.'}</p>

@@ -4,13 +4,20 @@ import { rollDice, type RollMode } from '../dice'
 import { useLedger } from '../store'
 
 export function DiceDrawer() {
-  const { rolls, addRoll, clearRolls, toggleDice } = useLedger()
+  const { rolls, addRoll, clearRolls, toggleDice, settings: { animationMs } } = useLedger()
   const [mode, setMode] = useState<RollMode>('normal')
   const [formula, setFormula] = useState('')
   const [error, setError] = useState('')
+  const [rolling, setRolling] = useState(false)
   function roll(input: string) {
     try {
-      addRoll(rollDice(input, mode))
+      if (rolling) return
+      const result = rollDice(input, mode)
+      if (animationMs === 0) addRoll(result)
+      else {
+        setRolling(true)
+        window.setTimeout(() => { addRoll(result); setRolling(false) }, animationMs)
+      }
       setError('')
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Invalid dice formula.')
@@ -27,8 +34,9 @@ export function DiceDrawer() {
         {(['normal', 'advantage', 'disadvantage'] as const).map((value) => <button key={value} className="btn" aria-pressed={mode === value} onClick={() => setMode(value)}>{value}</button>)}
       </div>
       <p className="muted dice-help">Advantage keeps the higher roll; disadvantage keeps the lower.</p>
-      <div className="dice-buttons">{[4, 6, 8, 10, 12, 20, 100].map((sides) => <button className="btn" key={sides} onClick={() => roll(`d${sides}`)}>d{sides}</button>)}</div>
-      <form className="dice-form" onSubmit={submit}><input aria-label="Dice formula" placeholder="Custom formula, e.g. 2d6+4" value={formula} onChange={(e) => setFormula(e.target.value)} /><button className="btn primary">Roll</button></form>
+      <div className="dice-buttons">{[4, 6, 8, 10, 12, 20, 100].map((sides) => <button className="btn" key={sides} disabled={rolling} onClick={() => roll(`d${sides}`)}>d{sides}</button>)}</div>
+      <form className="dice-form" onSubmit={submit}><input aria-label="Dice formula" placeholder="Custom formula, e.g. 2d6+4" value={formula} onChange={(e) => setFormula(e.target.value)} /><button className="btn primary" disabled={rolling}>Roll</button></form>
+      {rolling && <p className="dice-rolling inline" role="status"><Dices size={18} /> Rolling…</p>}
       {error && <p className="danger" role="alert">{error}</p>}
       <div className="history-heading"><h3>Roll history</h3>{rolls.length > 0 && <button className="text-btn" onClick={clearRolls}>Clear history</button>}</div>
       <div className="roll-history" aria-live="polite">

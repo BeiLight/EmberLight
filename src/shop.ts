@@ -3,6 +3,7 @@ import { catalogItem, coinAmount, recordId, shopTag, tagList, text, unique, type
 import type { PlayerData } from './db'
 import { equipment, type Equipment } from './srd'
 import type { Currency, InventoryEntry } from './rules'
+import type { SrdOverrides } from './srdOverrides'
 
 export const merchantSchema = z.object({
   id: recordId, name: text, markup: z.int().min(-100).max(300),
@@ -30,7 +31,7 @@ export function isShopItem(item: CustomItem) {
   return item.tags.some((tag) => shopTag.test(tag))
 }
 
-export function shopOffers(customItems: CustomItem[], merchant?: Merchant, category = ''): Offer[] {
+export function shopOffers(customItems: CustomItem[], merchant?: Merchant, category = '', overrides?: SrdOverrides): Offer[] {
   const listed = new Map(merchant?.items.map(({ id, quantity }) => [id, quantity]))
   const tagged = new Map(merchant?.taggedQuantities.map(({ id, quantity }) => [id, quantity]))
   const eligible = customItems.filter(isShopItem)
@@ -40,7 +41,7 @@ export function shopOffers(customItems: CustomItem[], merchant?: Merchant, categ
     : [...equipment.map(({ index }) => index), ...eligible.map(({ id }) => id)]
   const offers: Offer[] = []
   for (const id of ids) {
-    const item = catalogItem(eligible, id)
+    const item = catalogItem(eligible, id, overrides)
     if (!item) continue
     const tags = customById.get(id)?.tags ?? []
     const taggedDepartment = { Blacksmith: 'shop:blacksmith', 'General Goods': 'shop:general', Apothecary: 'shop:apothecary', Magic: 'shop:magic', 'Mounts & Tack': 'shop:mounts' }[category]
@@ -64,11 +65,13 @@ export function changeInventory(inventory: InventoryEntry[], id: string, delta: 
 
 export function removeOne(player: PlayerData, id: string, quantity = 1) {
   const inventory = changeInventory(player.inventory, id, -quantity)
-  const equipped = inventory.some((item) => item.id === id) ? player.equipped : {
+  const retained = inventory.some((item) => item.id === id)
+  const equipped = retained ? player.equipped : {
     armor: player.equipped.armor === id ? null : player.equipped.armor,
     shield: player.equipped.shield === id ? null : player.equipped.shield,
   }
-  return { inventory, equipped }
+  const sheet = retained ? player.sheet : { ...player.sheet, weapons: player.sheet.weapons.filter((weapon) => weapon !== id) }
+  return { inventory, equipped, sheet }
 }
 
 export type Purchase =

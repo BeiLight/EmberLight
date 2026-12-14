@@ -2,11 +2,11 @@ import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Archive, Download, FileJson, Upload } from 'lucide-react'
 import { equipment, spells } from '../srd'
 import { useLedger } from '../store'
-import { applyPacket, exportBackup, exportCharacter, exportLoot, exportShop, playerDiff, readPacket, type Packet, type PlayerRequest } from '../transfer'
+import { applyPacket, exportBackup, exportCharacter, exportLoot, exportShop, exportWorld, playerDiff, readPacket, type Packet, type PlayerRequest } from '../transfer'
+import { allowsPacket, visibleCharacter } from '../role'
 import { CheckField, Modal, Select, TextArea, valueOf } from './PhaseTwoFields'
 
-const formats = ['Full database backup', 'Character sheet', 'Custom item/spell pack', 'Shop preset', 'Player Request', 'Loot table'] as const
-const packetNames = { backup: 'Full database backup', character: 'Character sheet', content: 'Custom item/spell pack', shop: 'Shop preset', request: 'Player Request', loot: 'Loot table' }
+const packetNames = { backup: 'Full database backup', character: 'Character sheet', content: 'Custom item/spell pack', shop: 'Shop preset', request: 'Player Request', loot: 'Loot table', world: 'Export DM World Pack' } as const
 
 function download(packet: Packet) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(packet, null, 2)], { type: 'application/json' }))
@@ -17,8 +17,9 @@ function download(packet: Packet) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function PacketReview({ packet, close, imported }: { packet: Packet; close: () => void; imported: (message: string) => void }) {
-  const { characters, customItems, customSpells, shops, lootTables, flush, load } = useLedger()
+function PacketReview({ packet, apply, close, imported }: { packet: Packet; apply: (targetId?: string) => Promise<void>; close: () => void; imported: (message: string) => void }) {
+  const { characters: rawCharacters, customItems, customSpells, shops, lootTables, role } = useLedger()
+  const characters = rawCharacters.map((character) => visibleCharacter(character, role))
   const match = packet.kind === 'character' ? characters.find(({ id }) => id === packet.data.character.id) : undefined
   const [targetId, setTargetId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -31,17 +32,15 @@ function PacketReview({ packet, close, imported }: { packet: Packet; close: () =
     setBusy(true)
     setError('')
     try {
-      await flush()
-      await applyPacket(packet, local?.id)
-      await load()
-      imported(packet.kind === 'backup' ? 'Database backup restored.' : `${packetNames[packet.kind]} imported.`)
+      await apply(local?.id)
+      imported(packet.kind === 'backup' ? 'Database backup restored.' : packet.kind === 'world' ? 'DM World Pack imported.' : `${packetNames[packet.kind]} imported.`)
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Import failed.')
     } finally {
       setBusy(false)
     }
   }
-  return <Modal wide title={`Review ${packetNames[packet.kind]}`} close={() => { if (!busy) close() }}>
+  return <Modal wide title={`Review ${packet.kind === 'world' ? 'DM World Pack' : packetNames[packet.kind]}`} close={() => { if (!busy) close() }}>
     {packet.kind === 'backup' && <>
       <p className="danger">Restoring replaces all of this browser’s Ember Ledger data, including DM notes and roll history. Export your current backup first if you want to keep it.</p>
       <p>{packet.data.characters.length} characters · {packet.data.customItems.length} custom items · {packet.data.customSpells.length} custom spells · {packet.data.shops.length} shops · {packet.data.rolls.length} rolls</p>
@@ -65,6 +64,11 @@ function PacketReview({ packet, close, imported }: { packet: Packet; close: () =
     {packet.kind === 'content' && <><p>{packet.data.customItems.length} custom items · {packet.data.customSpells.length} custom spells</p><p>Matching custom IDs are replaced. All other entries are kept.</p><p>{[...packet.data.customItems, ...packet.data.customSpells].filter((entry) => customItems.some(({ id }) => id === entry.id) || customSpells.some(({ id }) => id === entry.id)).map(({ name }) => name).join(', ') || 'No existing names to replace.'}</p></>}
     {packet.kind === 'shop' && <><p><strong>{packet.data.shop.name}</strong> · {packet.data.shop.items.length} explicitly stocked items · {packet.data.shop.tags.length} tag filters</p><p>{shops.some(({ id }) => id === packet.data.shop.id) ? 'This replaces the local shop with the same ID, including its available stock.' : 'This adds a new merchant with its recorded stock.'} Existing custom item definitions are not overwritten.</p></>}
     {packet.kind === 'loot' && <><p><strong>{packet.data.table.name}</strong> · {packet.data.table.die} · {packet.data.table.rows.length} entries</p><p>{lootTables.some(({ id }) => id === packet.data.table.id) ? 'This replaces the local loot table with the same ID.' : 'This adds a new loot table.'} Existing custom item definitions are not overwritten.</p></>}
+    {packet.kind === 'world' && <>
+      <p>{packet.data.customItems.length} custom items · {packet.data.customSpells.length} custom spells · {packet.data.shops.length} shops · {packet.data.srdOverrides.filter(({ group }) => role === 'dm' || group !== 'monsters').length} visible SRD edits</p>
+      <p>Matching IDs are replaced. All other local records, characters, and campaign notes are kept.</p>
+      <ul className="request-list">{[...packet.data.customItems, ...packet.data.customSpells, ...packet.data.shops].map(({ id, name }, index) => <li key={`${id}:${index}`}>{name}</li>)}</ul>
+    </>}
     {requests && <><p><strong>Requested for:</strong> {requests.characterName || 'Unnamed character'} ({requests.characterId})</p><p>{requests.note || 'No note included.'}</p><ul className="request-list">{requests.entries.map((entry, index) => <li key={index}>{entry.quantity} × {entry.name} <span className="muted">({entry.kind})</span></li>)}</ul><p>Review only. Opening a request does not grant items or spells or spend coins.</p></>}
     {error && <div role="alert" className="danger">{error}</div>}
     <div className="dialog-actions"><button className="btn" disabled={busy} onClick={close}>{requests ? 'Close review' : 'Cancel'}</button>{!requests && <button className={`btn ${packet.kind === 'backup' ? 'destructive' : 'primary'}`} disabled={busy} onClick={() => void confirm()}>{packet.kind === 'backup' ? 'Restore backup' : 'Confirm import'}</button>}</div>
@@ -99,8 +103,10 @@ function RequestFields({ entries, setEntries }: { entries: PlayerRequest['entrie
 }
 
 export function Transfer() {
-  const { activeId, characters, customItems, customSpells, shops, lootTables, flush } = useLedger()
-  const [format, setFormat] = useState<typeof formats[number]>(formats[0])
+  const { activeId, characters: rawCharacters, customItems, customSpells, shops, lootTables, role, flush, load } = useLedger()
+  const characters = rawCharacters.map((character) => visibleCharacter(character, role))
+  const formats = (Object.keys(packetNames) as Packet['kind'][]).filter((kind) => allowsPacket(role, kind, 'export')).map((kind) => packetNames[kind])
+  const [format, setFormat] = useState<typeof packetNames[Packet['kind']]>(role === 'dm' ? 'Full database backup' : 'Character sheet')
   const [characterId, setCharacterId] = useState(activeId ?? characters[0]?.id ?? '')
   const [shopId, setShopId] = useState(shops[0]?.id ?? '')
   const [lootId, setLootId] = useState(lootTables[0]?.id ?? '')
@@ -112,6 +118,9 @@ export function Transfer() {
   const character = characters.find(({ id }) => id === characterId)
   const shop = shops.find(({ id }) => id === shopId)
   const loot = lootTables.find(({ id }) => id === lootId)
+  const review = packet?.kind === 'world' && role === 'player'
+    ? { ...packet, data: { ...packet.data, srdOverrides: packet.data.srdOverrides.filter(({ group }) => group !== 'monsters') } }
+    : packet
   async function exportFile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -119,7 +128,8 @@ export function Transfer() {
     try {
       const envelope = { format: 'ember-ledger', version: 1 } as const
       let packet: Packet
-      if (format === 'Full database backup') { await flush(); packet = await exportBackup() }
+      if (format === 'Full database backup') { await flush(); packet = await exportBackup(role) }
+      else if (format === 'Export DM World Pack') { await flush(); packet = await exportWorld(role) }
       else if (format === 'Character sheet' && character) packet = exportCharacter(character, customItems, customSpells)
       else if (format === 'Shop preset' && shop) packet = exportShop(shop, customItems)
       else if (format === 'Loot table' && loot) packet = exportLoot(loot, customItems)
@@ -146,6 +156,7 @@ export function Transfer() {
     setError(''); setStatus(''); setBusy(true)
     try {
       const imported = readPacket(JSON.parse(await file.text()))
+      if (!allowsPacket(role, imported.kind, 'import')) throw new Error('This import requires DM Mode.')
       setPacket(imported)
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not read this JSON file.')
@@ -188,6 +199,11 @@ export function Transfer() {
     </div>
     {status && <p className="notice" role="status">{status}</p>}
     {error && <p className="notice danger" role="alert">{error}</p>}
-    {packet && <PacketReview packet={packet} close={() => setPacket(undefined)} imported={(message) => { setPacket(undefined); setStatus(message) }} />}
+    {review && <PacketReview packet={review} apply={async (targetId) => {
+      if (!packet || packet.kind === 'request') return
+      await flush()
+      await applyPacket(packet, useLedger.getState().role, targetId)
+      await load()
+    }} close={() => setPacket(undefined)} imported={(message) => { setPacket(undefined); setStatus(message) }} />}
   </>
 }

@@ -3,6 +3,7 @@ import { ArrowRight, Eye, Heart, Plus, RotateCcw, Swords, Trash2 } from 'lucide-
 import { advanceTurn, customMonsterSchema, emptyEncounter, initiativeOrder, monsterById, removeCombatant, type Combatant, type MonsterRef } from '../combat'
 import { modifier } from '../rules'
 import { conditions } from '../srd'
+import { effectiveEntry } from '../srdOverrides'
 import { useLedger } from '../store'
 import { Field, Modal, TextArea, valueOf } from './PhaseTwoFields'
 
@@ -35,11 +36,12 @@ function CustomMonsterForm({ close, onSave }: { close: () => void; onSave: (id: 
   </form></Modal>
 }
 
-const statusNames = new Map(conditions.map(({ index, name }) => [index, name]))
 const rollInitiative = (dexterity: number) => 1 + Math.floor(Math.random() * 20) + modifier(dexterity)
 
 export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) => void }) {
-  const { characters, customMonsters, encounter, updateEncounter, updateCombatHp } = useLedger()
+  const { characters, customMonsters, encounter, updateEncounter, updateCombatHp, overrides } = useLedger()
+  const conditionEntries = conditions.map((entry) => effectiveEntry('conditions', entry, overrides))
+  const statusNames = new Map(conditionEntries.map(({ index, name }) => [index, name]))
   const [selectedPC, setSelectedPC] = useState('')
   const [monsterSource, setMonsterSource] = useState<'srd' | 'custom'>('srd')
   const [monsterId, setMonsterId] = useState('')
@@ -49,8 +51,8 @@ export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) =>
   const [conditionFor, setConditionFor] = useState<string>()
   const players = characters.filter(({ id }) => !encounter.combatants.some(({ source, refId }) => source === 'character' && refId === id))
   const pc = players.find(({ id }) => id === selectedPC) ?? players[0]
-  const available = useMemo(() => (monsterSource === 'custom' ? customMonsters : [...monsterById.values()].map(({ index, name }) => ({ id: index, name })))
-    .filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)), [monsterSource, customMonsters, query])
+  const available = useMemo(() => (monsterSource === 'custom' ? customMonsters : [...monsterById.values()].map((base) => effectiveEntry('monsters', base, overrides)).map(({ index, name }) => ({ id: index, name })))
+    .filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)), [monsterSource, customMonsters, query, overrides])
   const selected = available.find(({ id }) => id === monsterId) ?? available[0]
   const order = initiativeOrder(encounter.combatants)
   const current = order.find(({ id }) => id === encounter.turnId)
@@ -72,7 +74,8 @@ export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) =>
   function addMonster() {
     if (!selected) return
     const custom = monsterSource === 'custom' ? customMonsters.find(({ id }) => id === selected.id) : undefined
-    const srd = monsterSource === 'srd' ? monsterById.get(selected.id) : undefined
+    const base = monsterSource === 'srd' ? monsterById.get(selected.id) : undefined
+    const srd = base && effectiveEntry('monsters', base, overrides)
     if (!custom && !srd) return
     const hp = custom?.hp ?? srd!.hit_points
     add({ source: monsterSource, refId: selected.id, name: selected.name, initiative: rollInitiative(custom?.dexterity ?? srd!.dexterity), hp, maxHp: hp })
@@ -143,7 +146,7 @@ export function CombatTracker({ inspect }: { inspect: (reference: MonsterRef) =>
         patch(conditionActor.id, { statuses: [...conditionActor.statuses.filter((status) => status.conditionId !== conditionId), { conditionId, rounds }] })
         setConditionFor(undefined)
       }}>
-        <label className="field">Condition<select aria-label="Condition" name="Condition" required>{conditions.map(({ index, name }) => <option key={index} value={index}>{name}</option>)}</select></label>
+        <label className="field">Condition<select aria-label="Condition" name="Condition" required>{conditionEntries.map(({ index, name }) => <option key={index} value={index}>{name}</option>)}</select></label>
         <Field label="Rounds" type="number" min={1} max={999} defaultValue={1} required />
         <div className="dialog-actions"><button className="btn" type="button" onClick={() => setConditionFor(undefined)}>Cancel</button><button className="btn primary">Apply condition</button></div>
       </form>

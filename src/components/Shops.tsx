@@ -86,8 +86,9 @@ function DmEdit({ player, close }: { player: PlayerData; close: () => void }) {
   </form>
 }
 
-export function Shops({ active }: { active?: Character }) {
-  const { customItems, shops, buyItem, deleteShop } = useLedger()
+export function Shops({ active }: { active?: Pick<Character, 'playerData'> }) {
+  const { customItems, shops, buyItem, deleteShop, role, overrides } = useLedger()
+  const dm = role === 'dm'
   const [shopId, setShopId] = useState('')
   const [category, setCategory] = useState('All departments')
   const [query, setQuery] = useState('')
@@ -99,8 +100,8 @@ export function Shops({ active }: { active?: Character }) {
   const [overridePlayer, setOverridePlayer] = useState<PlayerData>()
   const [status, setStatus] = useState('')
   const merchant = shops.find(({ id }) => id === shopId)
-  const offers = useMemo(() => shopOffers(customItems, merchant, category === 'All departments' ? '' : category)
-    .filter(({ item }) => item.name.toLowerCase().includes(query.trim().toLowerCase())), [customItems, merchant, category, query])
+  const offers = useMemo(() => shopOffers(customItems, merchant, category === 'All departments' ? '' : category, overrides)
+    .filter(({ item }) => item.name.toLowerCase().includes(query.trim().toLowerCase())), [customItems, merchant, category, query, overrides])
   const offer = offers.find(({ item }) => item.index === selected) ?? offers[0]
   function buy(item: Equipment, override = false) {
     const result = buyItem(item.index, merchant?.id, override)
@@ -119,12 +120,12 @@ export function Shops({ active }: { active?: Character }) {
     <nav className="tabs" aria-label="Merchants">
       <button aria-pressed={!merchant} onClick={() => selectShop('')}><Store size={16} /> General Store</button>
       {shops.map(({ id, name }) => <button key={id} aria-pressed={shopId === id} onClick={() => selectShop(id)}>{name}</button>)}
-      <button onClick={() => { setMerchantDraft(undefined); setEditing(true) }}><Plus size={16} /> New merchant</button>
+      {dm && <button onClick={() => { setMerchantDraft(undefined); setEditing(true) }}><Plus size={16} /> New merchant</button>}
     </nav>
     <section className="panel section shop-wallet">
       <div><p className="eyebrow"><Coins size={16} /> ACTIVE CHARACTER</p><h2>{active?.playerData.name || 'No character selected'}</h2></div>
       {active && <div className="wallet-balances">{denominations.map((unit) => <span key={unit}><b>{active.playerData.currency[unit]}</b> {unit.toUpperCase()}</span>)}</div>}
-      {merchant && <div className="action-row">
+      {dm && merchant && <div className="action-row">
         <span className="tag">{merchant.markup > 0 ? '+' : ''}{merchant.markup}% prices</span>
         <button className="icon-btn" aria-label="Edit merchant" onClick={() => { setMerchantDraft(merchant); setEditing(true) }}><Pencil size={16} /></button>
         <button className="icon-btn" aria-label="Delete merchant" onClick={() => setDeleting(true)}><Trash2 size={16} /></button>
@@ -152,9 +153,9 @@ export function Shops({ active }: { active?: Character }) {
         </>}
       </section>
     </div>
-    {editing && <Modal wide title={merchantDraft ? 'Edit merchant' : 'New merchant'} close={() => setEditing(false)}><MerchantForm merchant={merchantDraft} customItems={customItems} close={() => setEditing(false)} /></Modal>}
-    {deleting && merchant && <Modal title={`Delete ${merchant.name}?`} close={() => setDeleting(false)}><p>This removes the merchant and its stock settings, not any equipment.</p><div className="dialog-actions"><button className="btn" onClick={() => setDeleting(false)}>Cancel</button><button className="btn destructive" onClick={() => { deleteShop(merchant.id); selectShop(''); setDeleting(false) }}>Delete merchant</button></div></Modal>}
-    {blocked && <Modal title="Purchase blocked" close={() => setBlocked(undefined)}><p role="alert">{blocked.message}</p><div className="dialog-actions"><button className="btn" onClick={() => setBlocked(undefined)}>Cancel</button><button className="btn primary" onClick={() => buy(blocked.item, true)}>DM Override</button></div></Modal>}
-    {overridePlayer && <Modal wide title="DM Edit" close={() => setOverridePlayer(undefined)}><DmEdit player={overridePlayer} close={() => setOverridePlayer(undefined)} /></Modal>}
+    {dm && editing && <Modal wide title={merchantDraft ? 'Edit merchant' : 'New merchant'} close={() => setEditing(false)}><MerchantForm merchant={merchantDraft} customItems={customItems} close={() => setEditing(false)} /></Modal>}
+    {dm && deleting && merchant && <Modal title={`Delete ${merchant.name}?`} close={() => setDeleting(false)}><p>This removes the merchant and its stock settings, not any equipment.</p><div className="dialog-actions"><button className="btn" onClick={() => setDeleting(false)}>Cancel</button><button className="btn destructive" onClick={() => { deleteShop(merchant.id); selectShop(''); setDeleting(false) }}>Delete merchant</button></div></Modal>}
+    {blocked && <Modal title="Purchase blocked" close={() => setBlocked(undefined)}><p role="alert">{blocked.message}</p><div className="dialog-actions"><button className="btn" onClick={() => setBlocked(undefined)}>{dm ? 'Cancel' : 'Close'}</button>{dm && <button className="btn primary" onClick={() => buy(blocked.item, true)}>DM Override</button>}</div></Modal>}
+    {dm && overridePlayer && <Modal wide title="DM Edit" close={() => setOverridePlayer(undefined)}><DmEdit player={overridePlayer} close={() => setOverridePlayer(undefined)} /></Modal>}
   </>
 }

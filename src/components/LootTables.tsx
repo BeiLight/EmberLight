@@ -3,6 +3,7 @@ import { Backpack, Clipboard, Dice5, Gift, Pencil, Plus, Trash2 } from 'lucide-r
 import { customEquipment } from '../custom'
 import { checkRanges, currencyFormula, dieSides, lootDice, lootTableSchema, rangeLabel, rollLoot, sortRanges, type LootRow, type LootTable } from '../loot'
 import { equipment, type Equipment } from '../srd'
+import { effectiveEntry } from '../srdOverrides'
 import { useLedger } from '../store'
 import { Field, Modal, Select, valueOf } from './PhaseTwoFields'
 
@@ -59,7 +60,7 @@ function LootEditor({ table, items, saved, close }: { table?: LootTable; items: 
 }
 
 export function LootTables() {
-  const { lootTables, campaigns, customItems, activeId, characters, saveLootTable, deleteLootTable, assignLoot, appendSession } = useLedger()
+  const { lootTables, campaigns, customItems, activeId, characters, saveLootTable, deleteLootTable, assignLoot, appendSession, overrides } = useLedger()
   const [tableId, setTableId] = useState('')
   const [sessionId, setSessionId] = useState('')
   const [count, setCount] = useState(2)
@@ -68,7 +69,7 @@ export function LootTables() {
   const [deleting, setDeleting] = useState(false)
   const [message, setMessage] = useState('')
   const sorted = useMemo(() => [...lootTables].sort((a, b) => a.name.localeCompare(b.name)), [lootTables])
-  const items = useMemo(() => [...equipment, ...customItems.map(customEquipment)].sort((a, b) => a.name.localeCompare(b.name)), [customItems])
+  const items = useMemo(() => [...equipment.map((entry) => effectiveEntry('equipment', entry, overrides)), ...customItems.map(customEquipment)].sort((a, b) => a.name.localeCompare(b.name)), [customItems, overrides])
   const names = useMemo(() => new Map(items.map(({ index, name }) => [index, name])), [items])
   const table = sorted.find(({ id }) => id === tableId) ?? sorted[0]
   const sessions = campaigns.flatMap((campaign) => campaign.notes.filter(({ kind }) => kind === 'Sessions').map((note) => ({ campaign, note, key: JSON.stringify([campaign.id, note.id]) })))

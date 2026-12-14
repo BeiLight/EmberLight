@@ -6,6 +6,9 @@ import type { Merchant } from './shop'
 import type { Campaign } from './campaign'
 import type { CustomMonster, Encounter } from './combat'
 import { starterLootTables, type LootTable } from './loot'
+import type { Settings } from './role'
+import { defaultSheet, type SheetDetails } from './sheet'
+import type { SrdOverride } from './srdOverrides'
 
 export type PlayerData = {
   name: string
@@ -23,6 +26,7 @@ export type PlayerData = {
   equipped: { armor: string | null; shield: string | null }
   bio: string
   conditions: string[]
+  sheet: SheetDetails
 }
 
 export type Character = {
@@ -39,7 +43,7 @@ export function newCharacter(name: string): Character {
       stats: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
       skills: {}, saves: {}, hp: { current: 10, max: 10, temp: 0 },
       deathSaves: { successes: 0, failures: 0 }, spellbook: [],
-      currency: { ...emptyCurrency }, inventory: [], equipped: { armor: null, shield: null }, bio: '', conditions: [],
+      currency: { ...emptyCurrency }, inventory: [], equipped: { armor: null, shield: null }, bio: '', conditions: [], sheet: defaultSheet(),
     },
     dmNotes: { text: '' },
   }
@@ -56,6 +60,8 @@ class LedgerDB extends Dexie {
   campaigns!: Table<Campaign, string>
   customMonsters!: Table<CustomMonster, string>
   encounters!: Table<Encounter, 'active'>
+  settings!: Table<Settings, 'local'>
+  srdOverrides!: Table<SrdOverride, string>
 
   constructor() {
     super('ember-ledger')
@@ -66,6 +72,11 @@ class LedgerDB extends Dexie {
       }),
     )
     this.version(3).stores({ lootTables: 'id', campaigns: 'id', customMonsters: 'id', encounters: 'id' })
+    this.version(4).stores({ settings: 'id', srdOverrides: 'id, index' }).upgrade((transaction) =>
+      transaction.table<Character>('characters').toCollection().modify(({ playerData }) => {
+        playerData.sheet ??= defaultSheet(playerData.level)
+      }),
+    )
   }
 }
 

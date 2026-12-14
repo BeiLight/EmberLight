@@ -167,6 +167,7 @@ try {
 
   await button('Dice Roller').click()
   await button('d20').click()
+  await expect(page.locator('.roll-history .roll').first()).toContainText('1d20')
   await button('Close dice roller').click()
   await button('JSON Manager').click()
   const backup = await download()
@@ -189,7 +190,8 @@ try {
   await button('Confirm import', dialog()).click()
   await expect(page.getByRole('status')).toHaveText('Character sheet imported.')
   await button('Character Sheet').click()
-  await expect(field('Biography')).toHaveValue('Arrived via Discord.')
+  await button('Edit Sheet').click()
+  await expect(field('Backstory / Bio')).toHaveValue('Arrived via Discord.')
   await button('DM-Only Notes').click()
   await expect(field('Private notes')).toHaveValue('Original DM secret')
   await button('JSON Manager').click()

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { denominations } from './rules'
 import { categories, equipmentById, spellById, type Equipment } from './srd'
+import { effectiveEntry, type SrdOverrides } from './srdOverrides'
 
 export const coinAmount = z.int().min(0)
 export const text = z.string().trim().min(1).max(200)
@@ -66,12 +67,16 @@ export function customSpellEntry(spell: CustomSpell) {
   }
 }
 
-export function catalogItem(customItems: CustomItem[], id: string) {
+export function catalogItem(customItems: CustomItem[], id: string, overrides?: SrdOverrides) {
   const custom = customItems.find((item) => item.id === id)
-  return custom ? customEquipment(custom) : equipmentById.get(id)
+  if (custom) return customEquipment(custom)
+  const base = equipmentById.get(id)
+  return base && overrides ? effectiveEntry('equipment', base, overrides) : base
 }
 
-export function catalogSpell(customSpells: CustomSpell[], id: string) {
+export function catalogSpell(customSpells: CustomSpell[], id: string, overrides?: SrdOverrides) {
   const custom = customSpells.find((spell) => spell.id === id)
-  return custom ? customSpellEntry(custom) : spellById.get(id)
+  if (custom) return customSpellEntry(custom)
+  const base = spellById.get(id)
+  return base && overrides ? effectiveEntry('spells', base, overrides) : base
 }
