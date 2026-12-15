@@ -9,6 +9,7 @@ import { evaluateCurrency, type LootReward, type LootTable } from './loot'
 import { allowedScreen, defaultSettings, hashPin, startup, verifyPin, type Role, type Screen, type Settings } from './role'
 import { overrideMap, type SrdOverride, type SrdOverrides } from './srdOverrides'
 import { recordCoinChange } from './coinLedger'
+import { syncHitDice } from './sheet'
 
 export type { Screen } from './role'
 
@@ -194,9 +195,12 @@ export const useLedger = create<Ledger>((set, get) => {
       }))
     },
     updatePlayer(update, reason = 'Manual coin edit') {
-      edit((character) => ({
-        ...character, playerData: recordCoinChange(character.playerData, { ...character.playerData, ...update(character.playerData) }, reason),
-      }))
+      edit((character) => {
+        const previous = character.playerData
+        const next = { ...previous, ...update(previous) }
+        if (next.level !== previous.level) next.sheet = syncHitDice(next.sheet, next.level, previous.level)
+        return { ...character, playerData: recordCoinChange(previous, next, reason) }
+      })
     },
     updateNotes(text) {
       if (get().role !== 'dm') return

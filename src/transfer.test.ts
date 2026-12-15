@@ -28,3 +28,20 @@ it('rejects invalid currency without partially importing the character', () => {
   incoming.playerData.currency.gp = 1.5
   expect(() => readPacket(incoming)).toThrow('playerData.currency.gp')
 })
+
+it('normalizes legacy imported Hit Dice and round-trips the remaining dice without applying a level delta', () => {
+  const original = newCharacter('Original')
+  original.playerData.level = 7
+  const incoming = newCharacter('Incoming')
+  incoming.playerData.level = 4
+  incoming.playerData.sheet.hitDice = { sides: 10, max: 8, remaining: 6 }
+  const packet = readPacket(incoming)
+  if (packet.kind !== 'character') throw new Error('Expected character packet')
+  const merged = mergePlayerCharacter(packet.data.character, original)
+  expect(merged.playerData.level).toBe(4)
+  expect(merged.playerData.sheet.hitDice).toEqual({ sides: 10, max: 4, remaining: 4 })
+  merged.playerData.sheet.hitDice.remaining = 2
+  expect(readPacket(JSON.parse(JSON.stringify(exportCharacter(merged, [], []))))).toMatchObject({
+    data: { character: { playerData: { level: 4, sheet: { hitDice: { sides: 10, max: 4, remaining: 2 } } } } },
+  })
+})

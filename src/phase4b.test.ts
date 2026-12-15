@@ -23,6 +23,7 @@ it('moves a v4 campaign into the DM notebook and seeds a hashed 1211 when settin
   await legacy.table('campaigns').put(dmCampaign)
   const original = newCharacter('Legacy Rowan')
   const { coinLedger: _ignored, ...playerData } = original.playerData
+  playerData.level = 5
   await legacy.table('characters').put({ ...original, playerData })
   legacy.close()
 
@@ -36,6 +37,7 @@ it('moves a v4 campaign into the DM notebook and seeds a hashed 1211 when settin
   expect(visibleCampaigns('dm', 'dm', state)).toEqual([dmCampaign])
   expect(await db.playerCampaignNotes.count()).toBe(0)
   expect((await db.characters.get(original.id))?.playerData.coinLedger).toEqual([])
+  expect((await db.characters.get(original.id))?.playerData.sheet.hitDice).toEqual({ sides: 8, max: 5, remaining: 1 })
   const settings = (await db.settings.get('local'))!
   expect(startup(settings)).toEqual({ role: 'player', unlockPending: false })
   expect(settings.pinHash).toMatch(/^[a-f0-9]{32}:[a-f0-9]{64}$/)

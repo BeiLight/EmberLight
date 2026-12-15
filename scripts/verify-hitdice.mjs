@@ -1,0 +1,58 @@
+import { mkdir } from 'node:fs/promises'
+import { chromium, expect } from '@playwright/test'
+
+const output = new URL('../verification/hitdice/', import.meta.url)
+await mkdir(output, { recursive: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined })
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+  const level = page.getByRole('spinbutton', { name: 'Level', exact: true })
+  const remaining = page.getByRole('status', { name: 'Hit Point Dice Remaining', exact: true })
+  const total = page.getByLabel('Max Hit Dice', { exact: true })
+  const assertDice = async (available, max) => {
+    await expect(remaining).toHaveText(String(available))
+    await expect(total).toHaveText(String(max))
+  }
+  await page.goto(process.env.APP_URL || 'http://localhost:4173')
+  await button('Create character').click()
+  const dialog = page.getByRole('dialog', { name: 'New character', exact: true })
+  await dialog.getByLabel('Character name').fill('Hit Dice Rowan')
+  await button('Create character', dialog).click()
+  await button('Edit Sheet').click()
+  await level.fill('3')
+  await button('Done Editing').click()
+  await assertDice(3, 3)
+  await button('Decrease Hit Point Dice Remaining').click()
+  await button('Edit Sheet').click()
+  await level.fill('4')
+  await level.press('Enter')
+  await assertDice(3, 4)
+  await button('Done Editing').click()
+  await assertDice(3, 4)
+  await page.reload()
+  await assertDice(3, 4)
+  await total.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: new URL('01-play-mode-persisted.png', output).pathname })
+
+  await button('Edit Sheet').click()
+  await level.fill('')
+  await level.press('Tab')
+  await expect(level).toHaveValue('4')
+  await assertDice(3, 4)
+  await level.fill('')
+  await level.pressSequentially('1')
+  await assertDice(3, 4)
+  await level.pressSequentially('2')
+  await level.press('Tab')
+  await assertDice(11, 12)
+  await button('Done Editing').click()
+  await assertDice(11, 12)
+  expect(errors).toEqual([])
+  console.log('PASS: Chromium 1440×900; Hit Dice update in Edit and Play Mode, persist after reload, and ignore blank and intermediate level edits; zero console or page errors.')
+} finally {
+  await browser.close()
+}

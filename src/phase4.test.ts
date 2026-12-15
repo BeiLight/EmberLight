@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { expect, it } from 'vitest'
 import { db, newCharacter } from './db'
 import { allowedScreen, allowsPacket, compendiumGroups, hashPin, publicInitiative, validPin, verifyPin, visibleCharacter } from './role'
-import { buildEditable, defaultSheet, effectiveAC, finishRest, quickAttack, spendHitDie, toggleEquipment } from './sheet'
+import { buildEditable, defaultSheet, effectiveAC, finishRest, levelFromInput, quickAttack, spendHitDie, syncHitDice, toggleEquipment } from './sheet'
 import { equipmentById } from './srd'
 import { effectiveEntry, overrideMap, overrideSchema } from './srdOverrides'
 import { useLedger } from './store'
@@ -62,6 +62,28 @@ it('locks build fields until Edit and recalculates equipped light, medium, heavy
   expect(quickAttack(player, equipment('shortbow')!).attack).toBe(4)
   player.sheet.armorOverride = 20
   expect(effectiveAC(player, equipment)).toBe(20)
+})
+
+it.each([
+  [3, 3, 4, 4],
+  [3, 2, 4, 3],
+  [2, 1, 5, 4],
+  [4, 4, 3, 3],
+  [4, 2, 3, 2],
+])('syncs Hit Dice from level %i with %i remaining to level %i with %i remaining', (oldLevel, remaining, newLevel, expected) => {
+  const sheet = defaultSheet(oldLevel)
+  sheet.hitDice = { sides: 10, max: oldLevel, remaining }
+  expect(syncHitDice(sheet, newLevel, oldLevel).hitDice).toEqual({ sides: 10, max: newLevel, remaining: expected })
+})
+
+it('uses the final level input against the committed level, ignoring blank edits', () => {
+  const committed = 4
+  const sheet = defaultSheet(committed)
+  sheet.hitDice.remaining = 3
+  expect(levelFromInput('', committed)).toBe(committed)
+  expect(levelFromInput('0', committed)).toBe(1)
+  expect(levelFromInput('21', committed)).toBe(20)
+  expect(syncHitDice(sheet, levelFromInput('12', committed), committed).hitDice).toEqual({ sides: 8, max: 12, remaining: 11 })
 })
 
 it('spends a hit die with CON, caps healing and recharges only short-rest features', () => {

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import type { PlayerData } from '../db'
 import { useLedger } from '../store'
-import { exhaustionEffects, featureRecharge, finishRest, hitDice, identityLabels, profileLabels, speeds, spellLevels, spellSlot, spendHitDie, spentSlots, trainingLabels, type SheetDetails } from '../sheet'
+import { exhaustionEffects, featureRecharge, finishRest, hitDice, identityLabels, levelFromInput, profileLabels, speeds, spellLevels, spellSlot, spendHitDie, spentSlots, trainingLabels, type SheetDetails } from '../sheet'
 import { signed } from '../rules'
 import { conditions } from '../srd'
 import { Modal } from './PhaseTwoFields'
@@ -33,7 +33,14 @@ export function SheetProfile({ player, editing }: { player: PlayerData; editing:
     <h2>Character Details</h2>
     <div className="field-grid identity-fields">
       {(['name', 'ancestry', 'className'] as const).map((key) => <BuildField key={key} editing={editing} label={{ name: 'Character Name', ancestry: 'Species / Race (Ancestry)', className: 'Class' }[key]} value={player[key]} change={(value) => update(() => ({ [key]: value.slice(0, 200) }))} />)}
-      <BuildField editing={editing} label="Level" value={player.level} min={1} max={20} change={(value) => update(() => ({ level: limit(value, 1, 20) }))} />
+      {editing ? <label className="field">Level<input key={player.level} type="number" min={1} max={20} defaultValue={player.level}
+        onBlur={(event) => {
+          const level = levelFromInput(event.currentTarget.value, player.level)
+          event.currentTarget.value = String(level)
+          if (level !== player.level) update(() => ({ level }))
+        }}
+        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} /></label>
+        : <div className="field build-display"><span>Level</span><strong aria-label="Level">{player.level}</strong></div>}
       {(Object.keys(identityLabels) as (keyof typeof identityLabels)[]).map((key) => profile(key, identityLabels[key]))}
     </div>
     <div className="field-grid identity-fields">
@@ -64,10 +71,7 @@ export function SheetVitals({ player, editing }: { player: PlayerData; editing: 
         return { hp: { ...hp, max, current: Math.min(max, hp.current) } }
       })} />
       <BuildField editing label="Temp HP" value={player.hp.temp} min={0} max={999999} change={(value) => update(({ hp }) => ({ hp: { ...hp, temp: limit(value, 0, 999999) } }))} />
-      <BuildField editing={editing} label="Max Hit Dice" value={sheet.hitDice.max} min={0} max={20} change={(value) => update(({ sheet }) => {
-        const max = limit(value, 0, 20)
-        return { sheet: { ...sheet, hitDice: { ...sheet.hitDice, max, remaining: Math.min(max, sheet.hitDice.remaining) } } }
-      })} />
+      <div className="field build-display"><span>Max Hit Dice</span><strong aria-label="Max Hit Dice">{sheet.hitDice.max}</strong></div>
       {editing ? <label className="field">Hit Die<select value={sheet.hitDice.sides} onChange={(e) => {
         const sides = Number(e.target.value) as SheetDetails['hitDice']['sides']
         update(({ sheet }) => ({ sheet: { ...sheet, hitDice: { ...sheet.hitDice, sides } } }))

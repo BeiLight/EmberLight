@@ -40,6 +40,17 @@ export const defaultSheet = (level = 1): SheetDetails => ({
   hitDice: { sides: 8, max: level, remaining: level }, inspiration: false, exhaustion: 0,
   slots: {}, expertise: [], features: [], weapons: [], proficientWeapons: [],
 })
+export function levelFromInput(value: string, currentLevel: number) {
+  const level = Number(value)
+  return value.trim() && Number.isFinite(level) ? Math.min(20, Math.max(1, Math.trunc(level))) : currentLevel
+}
+
+export function syncHitDice(sheet: SheetDetails, level: number, previousLevel = level): SheetDetails {
+  const { hitDice } = sheet
+  const remaining = Math.min(level, hitDice.remaining + Math.max(0, level - previousLevel))
+  return { ...sheet, hitDice: { ...hitDice, max: level, remaining } }
+}
+
 export const spellSlot = (sheet: SheetDetails, level: typeof spellLevels[number]) => sheet.slots[String(level) as keyof SheetDetails['slots']] ?? { max: 0, remaining: 0 }
 export const spentSlots = (slot: ReturnType<typeof spellSlot>) => slot.spent ?? Array.from({ length: slot.max - slot.remaining }, (_, index) => slot.remaining + index)
 export const buildEditable = (mode: 'play' | 'edit') => mode === 'edit'

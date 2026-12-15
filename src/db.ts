@@ -7,7 +7,7 @@ import type { Campaign } from './campaign'
 import type { CustomMonster, Encounter, EncounterPreset } from './combat'
 import { starterLootTables, type LootTable } from './loot'
 import { defaultDmPin, defaultSettings, hashPin, type Role, type Settings } from './role'
-import { defaultSheet, type SheetDetails } from './sheet'
+import { defaultSheet, syncHitDice, type SheetDetails } from './sheet'
 import type { SrdOverride } from './srdOverrides'
 import type { CoinTransaction } from './coinLedger'
 
@@ -90,6 +90,11 @@ class LedgerDB extends Dexie {
       const pinHash = legacy?.pinHash ?? await Dexie.waitFor(hashPin(defaultDmPin))
       await table.put({ ...defaultSettings, defaultRole: legacy?.defaultRole ?? legacy?.startupRole ?? 'player', animationMs: legacy?.animationMs ?? 800, pinHash })
     })
+    this.version(6).stores({}).upgrade((transaction) =>
+      transaction.table<Character>('characters').toCollection().modify(({ playerData }) => {
+        if (playerData.sheet.hitDice.max !== playerData.level) playerData.sheet = syncHitDice(playerData.sheet, playerData.level)
+      }),
+    )
   }
 }
 

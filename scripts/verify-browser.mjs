@@ -32,6 +32,7 @@ try {
   await page.getByLabel('Class', { exact: true }).fill('Ranger')
   await page.getByLabel('Ancestry').fill('Human')
   await page.getByLabel('Level', { exact: true }).fill('5')
+  await page.getByLabel('Level', { exact: true }).press('Tab')
   await expect(page.getByLabel('Strength modifier')).toHaveText('+2')
   await expect(page.getByLabel('Strength save proficiency').locator('..')).toHaveText('Save +5')
   await page.evaluate(() => window.scrollTo(0, 0))

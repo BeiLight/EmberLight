@@ -7,7 +7,7 @@ import { lootTableSchema, type LootTable } from './loot'
 import { abilities, denominations, skills } from './rules'
 import { merchantSchema } from './shop'
 import { conditions, equipmentById, spellById } from './srd'
-import { defaultSheet, sheetSchema } from './sheet'
+import { defaultSheet, sheetSchema, syncHitDice } from './sheet'
 import { allowsPacket, settingsSchema, type Role } from './role'
 import { overrideSchema } from './srdOverrides'
 import { coinTransactionSchema } from './coinLedger'
@@ -30,7 +30,7 @@ const playerSchema = z.object({
   equipped: z.object({ armor: recordId.nullable(), shield: recordId.nullable() }),
   bio: z.string(), conditions: z.array(recordId.refine((id) => conditionIds.has(id))).refine(unique).default([]),
   sheet: sheetSchema.optional(),
-}).transform((player) => ({ ...player, sheet: player.sheet ?? defaultSheet(player.level) }))
+}).transform((player) => ({ ...player, sheet: player.sheet ? syncHitDice(player.sheet, player.level) : defaultSheet(player.level) }))
 const characterSchema = z.object({ id: recordId, playerData: playerSchema })
 const storedCharacterSchema = characterSchema.extend({ dmNotes: z.object({ text: z.string() }) })
 const rollSchema = z.object({
